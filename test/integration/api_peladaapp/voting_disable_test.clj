@@ -68,6 +68,7 @@
 
 ;; Transition pelada through states
         (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth1))
+        (th/save-preview-schedule! app auth1 pelada-id)
         (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth1))
         (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close")) auth1))
 
@@ -136,6 +137,7 @@
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/attendance")) (mock/json-body {:status "confirmed" :player_id gk-id}) auth1))
 
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth1))
+      (th/save-preview-schedule! app auth1 pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth1))
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close")) auth1))
 

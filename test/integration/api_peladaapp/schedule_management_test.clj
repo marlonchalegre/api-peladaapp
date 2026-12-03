@@ -110,8 +110,14 @@
                                                                       "knockout_tiebreaker" "best_campaign"}})))
                 champ-id (:id (th/decode-body champ-resp))]
             (is (= "championship_final" (:format (th/decode-body champ-resp))))
-          ;; Close attendance and start pelada
+          ;; Close attendance and verify begin fails without schedule plan
             (app (-> (mock/request :post (str "/api/peladas/" champ-id "/close-attendance")) auth))
+            (let [fail-resp (app (-> (mock/request :post (str "/api/peladas/" champ-id "/begin"))
+                                     (auth)
+                                     (mock/json-body {"matches_per_team" 2
+                                                      "format" "championship_final"})))]
+              (is (= 400 (:status fail-resp))))
+            (th/save-preview-schedule! app auth champ-id 2)
             (let [begin-resp (app (-> (mock/request :post (str "/api/peladas/" champ-id "/begin"))
                                       (auth)
                                       (mock/json-body {"matches_per_team" 2

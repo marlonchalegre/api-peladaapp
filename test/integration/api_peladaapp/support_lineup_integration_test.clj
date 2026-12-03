@@ -42,6 +42,7 @@
 
         (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance"))
                  admin-auth))
+        (th/save-preview-schedule! app admin-auth pelada-id 2)
 
         (let [begin-resp (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin"))
                                   admin-auth

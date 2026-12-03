@@ -242,6 +242,11 @@
                          team-ids (->> (fetch-team-ids pelada-id tx)
                                        (pelada.logic/ensure-startable pelada))
                          saved-plan (db.schedule/list-match-plans-by-pelada pelada-id tx)
+                         _ (when (and (not= effective-format "winner_stays_on")
+                                      (empty? saved-plan))
+                             (throw (ex-info "Schedule plan is required before starting this pelada format"
+                                             {:type :bad-request
+                                              :message "Schedule plan is required before starting this pelada format"})))
                          default-stage (pelada.logic/default-stage-for-format effective-format)
                          match-plan (if (and (seq saved-plan)
                                              ;; If format was overridden to winner_stays_on and saved plan had many matches, regenerate unless saved plan matches
@@ -406,9 +411,16 @@
         voting-info (if (and (= "closed" (:status pelada)) player-id)
                       (pelada.logic/get-voting-info pelada-id player-id db)
                       nil)
-        transactions (if is-admin (db.transaction/list-transactions-by-pelada pelada-id db) [])]
-    (assoc pelada-data
-           :is-admin is-admin
-           :has-schedule-plan (boolean has-schedule-plan)
-           :pelada-transactions transactions
-           :voting-info voting-info)))
+        transactions (if is-admin (db.transaction/list-transactions-by-pelada pelada-id db) [])
+        org-defaults (when (and is-admin
+                                (= "open" (:status pelada))
+                                (empty? (:format-config pelada))
+                                (not has-schedule-plan))
+                       (db.pelada/get-last-pelada-format-by-org (:organization-id pelada) pelada-id db))]
+    (cond-> (assoc pelada-data
+                   :is-admin is-admin
+                   :has-schedule-plan (boolean has-schedule-plan)
+                   :pelada-transactions transactions
+                   :voting-info voting-info)
+      (:format org-defaults) (assoc :org-default-format (:format org-defaults))
+      (:format-config org-defaults) (assoc :org-default-format-config (:format-config org-defaults)))))

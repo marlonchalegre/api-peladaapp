@@ -26,6 +26,17 @@
   ([token] (fn [req] (mock/cookie req "authToken" token)))
   ([req token] (mock/cookie req "authToken" token)))
 
+(defn save-preview-schedule!
+  ([app auth pelada-id] (save-preview-schedule! app auth pelada-id 2))
+  ([app auth pelada-id matches-per-team]
+   (let [preview-resp (app (-> (mock/request :get (str "/api/peladas/" pelada-id "/schedule/preview?matches_per_team=" matches-per-team))
+                               (auth)))
+         matches (:matches (decode-body preview-resp))]
+     (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/schedule"))
+              (auth)
+              (mock/json-body {"matches_per_team" matches-per-team
+                               "matches" matches}))))))
+
 (declare user-id-by-email player-id-by-user-id)
 
 (defn register-and-login! [app {:keys [name email password username phone] :or {username (str "user-" (System/currentTimeMillis) "-" (rand-int 10000))}}]

@@ -183,6 +183,24 @@
         :count
         int)))
 
+(s/defn get-last-pelada-format-by-org :- (s/maybe {:format (s/maybe s/Str)
+                                                   :format-config (s/maybe {s/Any s/Any})})
+  [organization-id :- s/Uuid
+   exclude-pelada-id :- s/Uuid
+   db]
+  (let [query (-> (h/select :format :format_config)
+                  (h/from :Peladas)
+                  (h/where [:and
+                            [:= :organization_id organization-id]
+                            [:!= :id exclude-pelada-id]
+                            [:in :status [[:cast "running" :pelada_status]
+                                          [:cast "closed" :pelada_status]]]])
+                  (h/order-by [:scheduled_at :desc] [:id :desc])
+                  (h/limit 1))]
+    (when-let [row (jdbc/execute-one! db (hsql/format query) hsql/opts)]
+      {:format (or (:format row) "round_robin")
+       :format-config (adapter.pelada/parse-format-config (:format_config row))})))
+
 (s/defn list-all-peladas :- [s/Any]
   [limit :- s/Int
    offset :- s/Int

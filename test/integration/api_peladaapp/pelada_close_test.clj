@@ -69,6 +69,7 @@
       (is (= 200 (:status (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth)))))
 
       ;; Begin pelada
+      (th/save-preview-schedule! app auth pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin"))
                auth))
 
@@ -160,6 +161,7 @@
       (is (= 200 (:status (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth)))))
 
       ;; Begin pelada
+      (th/save-preview-schedule! app auth pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin"))
                auth))
 

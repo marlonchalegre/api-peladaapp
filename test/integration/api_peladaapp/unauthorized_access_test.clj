@@ -48,6 +48,7 @@
             ;; Close attendance first
             _ (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance"))
                        admin-auth))
+            _ (th/save-preview-schedule! app admin-auth pelada-id)
             ;; Begin pelada to create matches
             _ (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin"))
                        admin-auth))

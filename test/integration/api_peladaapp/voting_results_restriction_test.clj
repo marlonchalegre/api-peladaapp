@@ -57,6 +57,7 @@
         (exec! ds (-> (h/insert-into :TeamPlayers) (h/values [{:team_id (misc/as-uuid t1-id) :player_id (misc/as-uuid pid)}]))))
 
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth-admin))
+      (th/save-preview-schedule! app auth-admin pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth-admin))
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close")) auth-admin))
 

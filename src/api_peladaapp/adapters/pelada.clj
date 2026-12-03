@@ -16,7 +16,7 @@
    [medley.core :as medley.core]
    [schema.core :as s]))
 
-(defn- parse-format-config [val]
+(defn parse-format-config [val]
   (cond
     (map? val) val
     (and (string? val) (not (str/blank? val)))
@@ -153,9 +153,11 @@
                               :arrival_order (or (:arrival-order player) (:arrival_order player))))))
 
 (defn full-details->response [data]
-  (let [pelada-resp (assoc (model->response (:pelada data))
-                           :is_admin (:is-admin data)
-                           :has_schedule_plan (:has-schedule-plan data))]
+  (let [pelada-resp (cond-> (assoc (model->response (:pelada data))
+                                   :is_admin (:is-admin data)
+                                   :has_schedule_plan (:has-schedule-plan data))
+                      (:org-default-format data) (assoc :org_default_format (:org-default-format data))
+                      (:org-default-format-config data) (assoc :org_default_format_config (:org-default-format-config data)))]
     {:pelada pelada-resp
      :teams (map (fn [team]
                    (assoc (adapter.team/model->response team)

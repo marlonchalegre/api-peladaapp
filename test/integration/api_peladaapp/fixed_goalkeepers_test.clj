@@ -85,6 +85,7 @@
               (is (not (some #(= (str player-id) (str (:id %))) (mapcat :players (:teams details))))))))
 
         (testing "match lineups injection"
+          (th/save-preview-schedule! app auth pelada-id 1)
           (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin"))
                    (mock/json-body {"matches_per_team" 1})
                    auth))

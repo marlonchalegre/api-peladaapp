@@ -55,6 +55,7 @@
       (exec! ds (-> (h/insert-into :TeamPlayers) (h/values [{:team_id t2-id :player_id p2-id}])))
 
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth-admin))
+      (th/save-preview-schedule! app auth-admin pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth-admin))
 
       ;; Get matches and players
@@ -198,6 +199,7 @@
       (exec! ds (-> (h/insert-into :TeamPlayers) (h/values [{:team_id t2-id :player_id p2-id}])))
 
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth-admin))
+      (th/save-preview-schedule! app auth-admin pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth-admin))
 
       (let [dashboard-resp (app (-> (mock/request :get (str "/api/peladas/" pelada-id "/dashboard-data")) auth-admin))

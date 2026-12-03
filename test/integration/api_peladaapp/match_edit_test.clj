@@ -27,6 +27,7 @@
         _ (app (-> (mock/request :post "/api/teams") (mock/json-body {:pelada_id pelada-id :name "Team A"}) auth))
         _ (app (-> (mock/request :post "/api/teams") (mock/json-body {:pelada_id pelada-id :name "Team B"}) auth))
         _ (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth))
+        _ (th/save-preview-schedule! app auth pelada-id)
         _ (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth))
 
         ;; Get matches

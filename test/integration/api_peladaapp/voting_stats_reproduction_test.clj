@@ -50,6 +50,7 @@
                                                               {:team_id (misc/as-uuid t1-id) :player_id (misc/as-uuid p2-id)}]))))
 
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/close-attendance")) auth1))
+      (th/save-preview-schedule! app auth1 pelada-id)
       (app (-> (mock/request :post (str "/api/peladas/" pelada-id "/begin")) auth1))
 
       ;; Record some events for User 2
