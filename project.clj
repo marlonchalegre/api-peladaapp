@@ -3,7 +3,7 @@
   :url "http://example.com/FIXME"
   :license {:name "MIT"
             :url  "https://www.eclipse.org/legal/epl-2.0/"}
-  :dependencies [[org.clojure/clojure "1.12.7"]
+  :dependencies [[org.clojure/clojure "1.12.8"]
                  [org.clojure/data.json "2.5.2"]
                  [org.clojure/math.combinatorics "0.3.2"]
                  [ring/ring-core "1.15.6"]
@@ -26,7 +26,7 @@
                  [com.draines/postal "2.0.5"]
                  [com.stuartsierra/component "1.2.0"]
                  [hikari-cp "4.1.0"]
-                 [migratus "1.6.8"]
+                 [migratus "1.6.9"]
                  [org.clojure/tools.logging "1.3.2"]
                  [ch.qos.logback/logback-classic "1.6.8"]
                  [org.slf4j/slf4j-api "2.0.20"]]
@@ -38,10 +38,10 @@
                                   [org.clojure/tools.namespace "1.5.1"]
                                   [com.clojure-goes-fast/clj-async-profiler "1.9.0"]
                                   [com.stuartsierra/component.repl "1.0.0"]
-                                  [clj-kondo "2026.10.26"]
+                                  [clj-kondo "2026.12.07"]
                                   [com.github.clojure-lsp/clojure-lsp "2026.10.15-11.42.38"]]
                    :plugins [[com.github.clojure-lsp/lein-clojure-lsp "2.1.1"]
-                             [com.github.clj-kondo/lein-clj-kondo "2026.10.26"]]
+                             [com.github.clj-kondo/lein-clj-kondo "2026.12.07"]]
                    :source-paths ["dev"]
                    :repl-options {:init-ns dev}}
              :test {:dependencies [[ring/ring-mock "0.6.2"]]}
