@@ -87,7 +87,8 @@
         (let [resp (handler.avatar/serve {:params {:id (str user-id)} :database db})]
           (is (= 200 (:status resp)))
           (is (= "image/webp" (get-in resp [:headers "Content-Type"])))
-          (is (= "private, max-age=3600" (get-in resp [:headers "Cache-Control"]))))))
+          (is (= "private, max-age=3600" (get-in resp [:headers "Cache-Control"])))
+          (is (= "nosniff" (get-in resp [:headers "X-Content-Type-Options"]))))))
 
     (testing "avatar file exists jpeg content-type"
       (with-redefs [controller.user/get-user (fn [_ _] {:avatar-filename "avatar.jpeg"})
@@ -97,7 +98,8 @@
                                                :headers {"Content-Type" content-type}})]
         (let [resp (handler.avatar/serve {:params {:id (str user-id)} :database db})]
           (is (= 200 (:status resp)))
-          (is (= "image/jpeg" (get-in resp [:headers "Content-Type"]))))))))
+          (is (= "image/jpeg" (get-in resp [:headers "Content-Type"])))
+          (is (= "nosniff" (get-in resp [:headers "X-Content-Type-Options"]))))))))
 
 (deftest test-delete-handler
   (let [db "dummy-db"

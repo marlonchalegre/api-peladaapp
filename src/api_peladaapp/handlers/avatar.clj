@@ -88,7 +88,8 @@
                                  "webp" "image/webp"
                                  "application/octet-stream")]
               (-> (responses/file-response file content-type)
-                  (assoc-in [:headers "Cache-Control"] "private, max-age=3600")))
+                  (assoc-in [:headers "Cache-Control"] "private, max-age=3600")
+                  (assoc-in [:headers "X-Content-Type-Options"] "nosniff")))
             (responses/not-found "Avatar file not found")))
         (responses/not-found "User has no avatar")))
     (catch Exception e

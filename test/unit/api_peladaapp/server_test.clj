@@ -1,7 +1,9 @@
 (ns api-peladaapp.server-test
   (:require
    [api-peladaapp.db.user :as db.user]
+   [api-peladaapp.routes :as routes]
    [api-peladaapp.server :as server]
+   [buddy.auth.accessrules :refer [wrap-access-rules]]
    [clojure.test :refer [deftest is testing]]))
 
 (deftest test-on-error
@@ -82,7 +84,41 @@
             (let [resp (middleware {:identity {:id uuid-1} :database "db" :uri uri})]
               (is (= 200 (:status resp)) (str "Should allow " uri)))))
 
-        (testing "denies access to other endpoints with 403"
-          (let [resp (middleware {:identity {:id uuid-1} :database "db" :uri "/api/peladas"})]
-            (is (= 403 (:status resp)))
-            (is (= "forbidden" (get-in resp [:body :type])))))))))
+        (testing "denies access to other endpoints and nil uri with 403"
+          (doseq [uri ["/api/peladas" nil]]
+            (let [resp (middleware {:identity {:id uuid-1} :database "db" :uri uri})]
+              (is (= 403 (:status resp)))
+              (is (= "forbidden" (get-in resp [:body :type]))))))))
+
+    (testing "when user no longer exists in DB, denies non-public endpoints with 401"
+      (with-redefs [db.user/find-user-by-id (fn [_ _] nil)]
+        (let [resp (middleware {:identity {:id uuid-1} :database "db" :uri "/api/peladas"})
+              health-resp (middleware {:identity {:id uuid-1} :database "db" :uri "/api/health"})]
+          (is (= 401 (:status resp)))
+          (is (= "authentication" (get-in resp [:body :type])))
+          (is (= 200 (:status health-resp))))))
+
+    (testing "syncs global admin privilege from DB for both revocation and promotion"
+      (let [admin-stack (-> dummy-handler
+                            (wrap-access-rules {:rules routes/access-rules :on-error server/on-error})
+                            server/wrap-blocked-user-check)]
+        (with-redefs [db.user/find-user-by-id (fn [_ _] (assoc active-user :is-global-admin false))]
+          (let [admin-resp (admin-stack {:identity {:id uuid-1 :admin? true :is-global-admin? true}
+                                         :database "db"
+                                         :uri "/api/admin/organizations"})
+                user-resp (admin-stack {:identity {:id uuid-1 :admin? true :is-global-admin? true}
+                                        :database "db"
+                                        :uri "/api/users/me"})]
+            (is (= 403 (:status admin-resp)))
+            (is (= "forbidden" (get-in admin-resp [:body :type])))
+            (is (= 200 (:status user-resp)))
+            (is (false? (get-in user-resp [:body :is-global-admin?])))
+            (is (false? (get-in user-resp [:body :admin?])))))
+
+        (with-redefs [db.user/find-user-by-id (fn [_ _] (assoc active-user :is-global-admin true))]
+          (let [admin-resp (admin-stack {:identity {:id uuid-1 :admin? false :is-global-admin? false}
+                                         :database "db"
+                                         :uri "/api/admin/organizations"})]
+            (is (= 200 (:status admin-resp)))
+            (is (true? (get-in admin-resp [:body :is-global-admin?])))
+            (is (true? (get-in admin-resp [:body :admin?])))))))))

@@ -2,6 +2,7 @@
   (:require
    [api-peladaapp.db.user    :as db.user]
    [api-peladaapp.handlers.auth :as auth]
+   [api-peladaapp.helpers.misc :as misc]
    [api-peladaapp.routes     :as routes]
    [buddy.auth.accessrules   :refer [wrap-access-rules]]
    [buddy.auth.middleware    :refer [wrap-authorization]]
@@ -78,45 +79,50 @@
         (log/error e "[FATAL ERROR]" (:uri request))
         (throw e)))))
 
+(defn- public-or-internal-uri? [uri]
+  (and (string? uri)
+       (or (str/starts-with? uri "/auth/")
+           (= uri "/api/health")
+           (str/starts-with? uri "/internal/"))))
+
 (defn wrap-blocked-user-check [handler]
   (fn [request]
     (let [identity (:identity request)
-          db (:database request)]
-      (if (and identity db)
-        (let [user-id (:id identity)
-              ;; Convert user-id string to UUID if it's not already
-              user-uuid (if (string? user-id) (java.util.UUID/fromString user-id) user-id)
+          db (:database request)
+          uri (:uri request)]
+      (if (and identity db (not (public-or-internal-uri? uri)))
+        (let [user-uuid (misc/as-uuid (:id identity))
               user (when user-uuid (db.user/find-user-by-id user-uuid db))]
-          (if (and user (:is-blocked user))
-            (let [uri (:uri request)
-                  allowed-profile? (or
-                                    (= uri "/api/users/me")
-                                    (= uri (str "/api/user/" user-uuid))
-                                    (= uri (str "/api/user/" user-uuid "/profile"))
-                                    (= uri (str "/api/user/" user-uuid "/avatar"))
-                                    (str/starts-with? uri "/auth/")
-                                    (= uri "/api/health")
-                                    (str/starts-with? uri "/internal/"))]
-              (if allowed-profile?
-                (handler request)
-                {:status 403
-                 :headers {"Content-Type" "application/json; charset=utf-8"}
-                 :body {:error "Sua conta está bloqueada. Você só pode acessar seu perfil."
-                        :type "forbidden"}}))
-            (handler request)))
+          (if-not user
+            (on-error request {:type :authentication
+                               :message "Authentication required. Please provide a valid token."})
+            (let [live-global-admin? (true? (:is-global-admin user))
+                  updated-req (assoc request :identity (assoc identity
+                                                              :admin? live-global-admin?
+                                                              :is-global-admin? live-global-admin?))]
+              (if (:is-blocked user)
+                (let [allowed-profile? (and (string? uri)
+                                            (or (= uri "/api/users/me")
+                                                (= uri (str "/api/user/" user-uuid))
+                                                (= uri (str "/api/user/" user-uuid "/profile"))
+                                                (= uri (str "/api/user/" user-uuid "/avatar"))))]
+                  (if allowed-profile?
+                    (handler updated-req)
+                    (on-error request {:type :forbidden
+                                       :message "Sua conta está bloqueada. Você só pode acessar seu perfil."})))
+                (handler updated-req)))))
         (handler request)))))
 
 (def app (as-> #'routes/app-handler $
            (wrap-exception-log $)
-           (wrap-blocked-user-check $)
-           ;; Provide the DataSource directly
-           (wrap-assoc $ :database datasource)
            (wrap-multipart-params $)
            (wrap-params $)
            (wrap-json-body $ {:keywords? true :bigdecimals? true})
            (wrap-access-rules $ {:rules routes/access-rules :on-error on-error})
            (wrap-authorization $ auth/auth-backend)
            (auth/wrap-sliding-session $)
+           (wrap-blocked-user-check $)
+           (wrap-assoc $ :database datasource)
            (auth/wrap-manual-auth $)
            (wrap-cookies $)
            (wrap-json-response $ {:charset "utf-8"})))

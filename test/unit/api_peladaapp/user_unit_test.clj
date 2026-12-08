@@ -61,7 +61,7 @@
 (deftest test-build-token
   (let [user-id (parse-uuid "00000000-0000-0000-0000-000000000001")
         secret "testsecret123456789012345678901234567890"]
-    (testing "Builds a signed token with all fields and defaults admin-orgs when nil"
+    (testing "Builds a signed token with all fields, iat/exp, and defaults admin-orgs when nil"
       (let [user {:id user-id :email "u@e.com" :phone "123" :avatar-filename "avatar.png" :is-global-admin true}
             token (logic.user/build-token user secret)
             decoded (buddy.sign.jwt/unsign token secret {:alg :hs512})]
@@ -71,7 +71,10 @@
         (is (= "avatar.png" (:avatar_filename decoded)))
         (is (true? (:admin? decoded)))
         (is (true? (:is-global-admin? decoded)))
-        (is (= [] (:admin_orgs decoded)))))
+        (is (= [] (:admin_orgs decoded)))
+        (is (number? (:iat decoded)))
+        (is (number? (:exp decoded)))
+        (is (> (:exp decoded) (:iat decoded)))))
 
     (testing "Uses provided admin-orgs and handles false is-global-admin"
       (let [org-id (parse-uuid "00000000-0000-0000-0000-000000000002")
@@ -81,23 +84,26 @@
         (is (= (str user-id) (:id decoded)))
         (is (false? (:admin? decoded)))
         (is (false? (:is-global-admin? decoded)))
-        (is (= [(str org-id)] (:admin_orgs decoded)))))))
+        (is (= [(str org-id)] (:admin_orgs decoded)))))
+
+    (testing "Rejects expired JWT tokens during unsign"
+      (let [expired-token (buddy.sign.jwt/sign {:id user-id :iat 1000 :exp 1001} secret {:alg :hs512})]
+        (is (thrown? clojure.lang.ExceptionInfo
+                     (buddy.sign.jwt/unsign expired-token secret {:alg :hs512})))))))
 
 (deftest test-create-user-partial-claim
   (let [db "dummy-db"
         user-id (random-uuid)
         new-user {:email "partial@e.com" :username "partial" :password "pass"}]
-    (testing "updates/claims partial user (exists without password)"
+    (testing "rejects claiming partial user without invitation token"
       (with-redefs [db.user/find-user-by-email (fn [email _]
                                                  (is (= "partial@e.com" email))
                                                  {:id user-id :email "partial@e.com"}) ; no :password key
                     db.user/find-user-by-identifier (fn [_ _] nil)
-                    db.user/update-user (fn [id user-data _]
-                                          (is (= user-id id))
-                                          (is (some? (:password user-data)))
-                                          1)]
-        (let [resp (controller.user/create-user new-user db)]
-          (is (= user-id (:id resp))))))))
+                    db.user/update-user (fn [_ _ _]
+                                          (throw (AssertionError. "update-user should not be called")))]
+        (is (thrown-with-msg? Exception #"Email already exists"
+                              (controller.user/create-user new-user db)))))))
 
 (deftest test-update-user-controller
   (let [db "dummy-db"

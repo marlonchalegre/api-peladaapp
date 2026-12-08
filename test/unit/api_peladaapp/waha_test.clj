@@ -100,6 +100,7 @@
 
     (testing "Sends message without X-Api-Key when untrusted"
       (with-redefs [config/get-key (fn [k] (if (= k :waha-api-key) secret-key nil))
+                    waha/resolve-host-addresses (fn [_] [(java.net.InetAddress/getByAddress "untrusted-waha" (byte-array [93 184 216 34]))])
                     http/post (fn [_ opts]
                                 (is (nil? (get-in opts [:headers "X-Api-Key"])))
                                 {:status 200})]
@@ -142,4 +143,51 @@
       (with-redefs [http/post (fn [_ _] (throw (Exception. "Failed to post poll")))]
         (let [result (waha/send-poll config "Question?" ["Opt1" "Opt2"])]
           (is (= "Failed to post poll" (:error result))))))))
+
+(deftest waha-url-validation-security-test
+  (let [secret-key "waha-secret-123"]
+    (testing "trusted-waha-url? only matches exact parsed internal hosts and returns strict booleans"
+      (is (true? (waha/trusted-waha-url? "http://waha:3000")))
+      (is (true? (waha/trusted-waha-url? "http://backend:8000")))
+      (is (false? (waha/trusted-waha-url? "")))
+      (is (false? (waha/trusted-waha-url? nil)))
+      (is (false? (waha/trusted-waha-url? "http://waha.example.com:3000")))
+      (is (false? (waha/trusted-waha-url? "http://backend:8000/internal/waha/restart")))
+      (is (false? (waha/trusted-waha-url? "http://waha:pass@example.com:3000")))
+      (is (false? (waha/trusted-waha-url? "http://waha:@example.com:3000"))))
+
+    (testing "URLs with userinfo, query, fragment, or internal path are rejected without calling http/post or leaking API key"
+      (doseq [bad-url ["http://waha:pass@example.com:3000"
+                       "http://waha:@example.com:3000"
+                       "http://backend:8000/internal/waha/restart?"
+                       "http://waha:3000/foo#bar"]]
+        (with-redefs [config/get-key (fn [k] (if (= k :waha-api-key) secret-key nil))
+                      http/post (fn [_ _] (throw (AssertionError. "http/post should not be called")))]
+          (let [msg-res (waha/send-message {:waha-api-url bad-url :waha-instance "default" :waha-group-id "12345"} "hi")
+                poll-res (waha/send-poll {:waha-api-url bad-url :waha-instance "default" :waha-group-id "12345"} "Q?" ["A" "B"])]
+            (is (= "Invalid or disallowed WAHA API URL" (:error msg-res)) (str "Failed for URL: " bad-url))
+            (is (= "Invalid or disallowed WAHA API URL" (:error poll-res)) (str "Failed for URL: " bad-url))))))
+
+    (testing "Disallowed loopback, trailing-dot, CGNAT, IPv6 ULA, private, link-local, and non-HTTP URLs are rejected"
+      (doseq [bad-url ["http://127.0.0.1:8000"
+                       "http://localhost:8000"
+                       "http://localhost.:8000"
+                       "http://169.254.169.254"
+                       "http://100.64.0.1"
+                       "http://[fc00::1]"
+                       "http://10.0.0.1"
+                       "http://192.168.1.1"
+                       "file:///etc/passwd"
+                       ""]]
+        (with-redefs [http/post (fn [_ _] (throw (AssertionError. "http/post should not be called")))]
+          (let [msg-res (waha/send-message {:waha-api-url bad-url :waha-instance "default" :waha-group-id "12345"} "hi")
+                poll-res (waha/send-poll {:waha-api-url bad-url :waha-instance "default" :waha-group-id "12345"} "Q?" ["A" "B"])]
+            (is (= "Invalid or disallowed WAHA API URL" (:error msg-res)) (str "Failed for URL: " bad-url))
+            (is (= "Invalid or disallowed WAHA API URL" (:error poll-res)) (str "Failed for URL: " bad-url))))))
+
+    (testing "Unresolvable hostnames fail closed"
+      (with-redefs [waha/resolve-host-addresses (fn [_] (throw (java.net.UnknownHostException. "nope")))
+                    http/post (fn [_ _] (throw (AssertionError. "http/post should not be called")))]
+        (let [res (waha/send-message {:waha-api-url "http://does-not-exist.example.com:3000" :waha-instance "default" :waha-group-id "12345"} "hi")]
+          (is (= "Invalid or disallowed WAHA API URL" (:error res))))))))
 

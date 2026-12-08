@@ -136,4 +136,30 @@
                   final-payments (th/decode-body final-resp)
                   final-payment (first (filter #(= (str (:player_id %)) (str player-id)) final-payments))]
               (is (false? (:paid final-payment)) "Monthly payment should be unpaid after transaction reversal")
-              (is (nil? (:transaction_id final-payment)) "Monthly payment should not have transaction_id after reversal"))))))))
+              (is (nil? (:transaction_id final-payment)) "Monthly payment should not have transaction_id after reversal")))))
+
+      (testing "Cross-tenant transaction reversal is rejected"
+        (let [other-admin-token (th/register-and-login! app {:name "Other Admin" :email "other-fin@test.com" :password "test1234"})
+              other-org-resp (app (-> (mock/request :post "/api/organizations")
+                                      (mock/json-body {:name "Other Finance Org"})
+                                      ((th/auth-cookie other-admin-token))))
+              other-org-id (parse-uuid (:id (th/decode-body other-org-resp)))
+              _ (jdbc/execute! ds ["UPDATE \"OrganizationFeatureFlags\" SET finance_control = TRUE WHERE organization_id = ?" other-org-id])
+              player-id (th/player-id-by-user-id ds admin-id org-id)
+              pay-resp (app (-> (mock/request :post (str "/api/organizations/" org-id "/finance/monthly-payments"))
+                                (mock/json-body {:player_id player-id
+                                                 :year 2026
+                                                 :month 4
+                                                 :paid true
+                                                 :amount 100.0})
+                                ((th/auth-cookie admin-token))))
+              org-a-tx-id (some-> (th/decode-body pay-resp) :transaction_id parse-uuid)
+              cross-rev-resp (app (-> (mock/request :post (str "/api/organizations/" other-org-id "/finance/transactions/" org-a-tx-id "/reverse"))
+                                      ((th/auth-cookie other-admin-token))))]
+          (is (= 404 (:status cross-rev-resp)))
+          (let [check-resp (app (-> (mock/request :get (str "/api/organizations/" org-id "/finance/monthly-payments"))
+                                    (mock/query-string {:year 2026 :month 4})
+                                    ((th/auth-cookie admin-token))))
+                payments (th/decode-body check-resp)
+                payment (first (filter #(= (str (:player_id %)) (str player-id)) payments))]
+            (is (true? (:paid payment)) "Org A payment must remain paid after cross-tenant reversal attempt")))))))

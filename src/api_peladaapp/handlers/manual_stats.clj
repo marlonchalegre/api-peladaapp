@@ -20,12 +20,14 @@
 (defn list-manual-stats [request]
   (try
     (let [db (:database request)
-          organization-id (misc/as-uuid (get-in request [:params :id]))
-          year-str (get-in request [:query-params "year"])
-          year (try
-                 (Integer/parseInt (str year-str))
-                 (catch NumberFormatException _
-                   (throw (ex-info "Invalid year parameter" {:type :bad-request :message "Invalid year parameter"}))))]
-      (ok (controller.manual-stats/list-manual-stats organization-id year db)))
+          user-id (auth/get-user-id-from-request request)
+          organization-id (misc/as-uuid (get-in request [:params :id]))]
+      (auth/require-organization-member! user-id organization-id db)
+      (let [year-str (get-in request [:query-params "year"])
+            year (try
+                   (Integer/parseInt (str year-str))
+                   (catch NumberFormatException _
+                     (throw (ex-info "Invalid year parameter" {:type :bad-request :message "Invalid year parameter"}))))]
+        (ok (controller.manual-stats/list-manual-stats organization-id year db))))
     (catch Exception e
       (exception/api-exception-handler e))))

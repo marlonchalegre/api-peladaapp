@@ -32,9 +32,14 @@
 
 (deftest test-list-manual-stats
   (let [db "dummy-db"
+        user-uuid (random-uuid)
         org-uuid (random-uuid)]
-    (testing "list manual stats successfully"
-      (with-redefs [controller.manual-stats/list-manual-stats (fn [o-id year _]
+    (testing "list manual stats successfully for organization member"
+      (with-redefs [auth/get-user-id-from-request (fn [_] user-uuid)
+                    auth/require-organization-member! (fn [u-id o-id _]
+                                                        (is (= user-uuid u-id))
+                                                        (is (= org-uuid o-id)))
+                    controller.manual-stats/list-manual-stats (fn [o-id year _]
                                                                 (is (= org-uuid o-id))
                                                                 (is (= 2023 year))
                                                                 [{:id 1}])]
@@ -45,9 +50,21 @@
           (is (= 200 (:status response)))
           (is (= 1 (count (:body response)))))))
 
+    (testing "list manual stats returns 403 for non-member"
+      (with-redefs [auth/get-user-id-from-request (fn [_] user-uuid)
+                    auth/require-organization-member! (fn [_ _ _]
+                                                        (throw (ex-info "Forbidden" {:type :forbidden :message "Not a member"})))]
+        (let [request {:database db
+                       :params {:id (str org-uuid)}
+                       :query-params {"year" "2023"}}
+              response (handler.manual-stats/list-manual-stats request)]
+          (is (= 403 (:status response))))))
+
     (testing "list manual stats with invalid year throws exception and returns bad-request"
-      (let [request {:database db
-                     :params {:id (str org-uuid)}
-                     :query-params {"year" "invalid-year"}}
-            response (handler.manual-stats/list-manual-stats request)]
-        (is (= 400 (:status response)))))))
+      (with-redefs [auth/get-user-id-from-request (fn [_] user-uuid)
+                    auth/require-organization-member! (fn [_ _ _] nil)]
+        (let [request {:database db
+                       :params {:id (str org-uuid)}
+                       :query-params {"year" "invalid-year"}}
+              response (handler.manual-stats/list-manual-stats request)]
+          (is (= 400 (:status response))))))))

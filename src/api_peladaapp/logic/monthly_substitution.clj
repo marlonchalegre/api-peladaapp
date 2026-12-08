@@ -5,11 +5,20 @@
    [next.jdbc :as jdbc]
    [schema.core :as s]))
 
+(defn- assert-org-player! [player org-id label]
+  (when-not (and player (= (:organization-id player) org-id))
+    (throw (ex-info (str label " does not belong to this organization")
+                    {:type :not-found :message (str label " not found in this organization")}))))
+
 (s/defn substitute-player!
   [org-id permanent-player-id temporary-player-id start-date db]
   (jdbc/with-transaction [tx db]
     ;; Lock the permanent player record to prevent concurrent substitutions for the same player
-    (let [permanent-player (db.player/get-player permanent-player-id tx true)]
+    (let [permanent-player (db.player/get-player permanent-player-id tx true)
+          temporary-player (db.player/get-player temporary-player-id tx true)]
+
+      (assert-org-player! permanent-player org-id "Permanent player")
+      (assert-org-player! temporary-player org-id "Temporary player")
 
       (when-not (= (:member-type permanent-player) "mensalista")
         (throw (ex-info "Permanent player must be a mensalista"
@@ -39,17 +48,15 @@
       {:status :success})))
 
 (s/defn end-substitution!
-  [sub-id end-date db]
+  [org-id sub-id end-date db]
   (jdbc/with-transaction [tx db]
     (let [sub (db.monthly-sub/get-substitution-by-id sub-id tx)]
-      (when-not sub
-        (throw (ex-info "Substitution not found" {:type :not-found})))
+      (when-not (and sub (= (:organization_id sub) org-id))
+        (throw (ex-info "Substitution not found" {:type :not-found :message "Substitution not found"})))
 
-      (when (not (:active sub))
+      (when-not (and (:active sub)
+                     (db.monthly-sub/end-substitution! org-id sub-id end-date tx))
         (throw (ex-info "Substitution already ended" {:type :bad-request})))
-
-      ;; End substitution record
-      (db.monthly-sub/end-substitution! sub-id end-date tx)
 
       ;; Revert statuses
       ;; Permanent goes back to mensalista

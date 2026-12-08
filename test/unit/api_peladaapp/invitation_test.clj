@@ -287,19 +287,18 @@
         (is (thrown-with-msg? Exception #"Invitation does not belong to this user"
                               (controller.organization/accept-invitation token attacker-id db)))))
 
-    (testing "UX: Registration claims partial user"
+    (testing "Security: Public registration cannot claim partial user without invitation token"
       (let [email "partial-user@test.com"
             _ (jdbc/execute! db (hsql/format (-> (h/insert-into :Users)
                                                  (h/values [{:email email}]))) opts) ;; Partial user
             partial-id (helpers/user-id-by-email db email)
-            new-user-data {:email email :username "claimeduser" :name "Claimed Name" :password "pass123" :position "Striker"}
-            result (controller.user/create-user new-user-data db)
-            updated-user (jdbc/execute-one! db (hsql/format (-> (h/select :*)
-                                                                (h/from :Users)
-                                                                (h/where [:= :id partial-id]))) opts)]
-        (is (= partial-id (:id result)))
-        (is (= "Claimed Name" (:name updated-user)))
-        (is (some? (:password updated-user)))))))
+            new-user-data {:email email :username "claimeduser" :name "Claimed Name" :password "pass123" :position "Striker"}]
+        (is (thrown-with-msg? Exception #"Email already exists"
+                              (controller.user/create-user new-user-data db)))
+        (let [unchanged-user (jdbc/execute-one! db (hsql/format (-> (h/select :*)
+                                                                    (h/from :Users)
+                                                                    (h/where [:= :id partial-id]))) opts)]
+          (is (nil? (:password unchanged-user))))))))
 
 (deftest reset-link-invitation-test
   (let [db-val (get-in helpers/*test-system* [:database :database])

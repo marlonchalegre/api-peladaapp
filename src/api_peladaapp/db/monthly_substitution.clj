@@ -48,11 +48,11 @@
                   (h/order-by [:ms.created_at :desc]))]
     (jdbc/execute! db (hsql/format query) hsql/opts)))
 
-(s/defn end-substitution! :- s/Uuid
-  [sub-id :- s/Uuid end-date db]
+(s/defn end-substitution! :- (s/maybe s/Uuid)
+  [org-id :- s/Uuid sub-id :- s/Uuid end-date db]
   (let [query (-> (h/update :MonthlyPlayerSubstitutions)
                   (h/set {:active false :end_date [[:cast end-date :date]]})
-                  (h/where [:= :id sub-id])
+                  (h/where [:and [:= :id sub-id] [:= :organization_id org-id] [:= :active true]])
                   (h/returning :id))]
     (:id (jdbc/execute-one! db (hsql/format query) hsql/opts))))
 

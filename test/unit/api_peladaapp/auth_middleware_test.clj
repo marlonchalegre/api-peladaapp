@@ -189,6 +189,21 @@
       (is (= "existing-jwt-token" (get-in resp [:cookies "authToken" :value])))
       (is (= 2592000 (get-in resp [:cookies "authToken" :max-age])))))
 
+  (testing "re-signs JWT when remaining TTL is below half of token-ttl-seconds"
+    (let [middleware (auth/wrap-sliding-session (fn [_] {:status 200 :body {:ok true}}))
+          now (.getEpochSecond (java.time.Instant/now))
+          old-exp (+ now 3600)
+          user-id (random-uuid)
+          req {:identity {:id user-id :iat (- now 2500000) :exp old-exp}
+               :cookies {"authToken" {:value "expiring-soon-token"}}}
+          resp (middleware req)
+          new-token (get-in resp [:cookies "authToken" :value])
+          decoded (jwt/unsign new-token (config/get-key :jwt-secret) {:alg :hs512})]
+      (is (= 200 (:status resp)))
+      (is (not= "expiring-soon-token" new-token))
+      (is (= (str user-id) (:id decoded)))
+      (is (> (:exp decoded) old-exp))))
+
   (testing "does not set cookie when request is unauthenticated"
     (let [middleware (auth/wrap-sliding-session (fn [_] {:status 200 :body {:ok true}}))
           req {}

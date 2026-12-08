@@ -175,10 +175,18 @@
     (when (and inv (= (:organization-id inv) organization-id))
       (db.invitation/delete-invitation invitation-id db))))
 
+(defn- validate-org-waha-url! [org]
+  (when-let [waha-url (:waha-api-url org)]
+    (when-not (str/blank? waha-url)
+      (let [res (waha/validate-waha-url waha-url)]
+        (when-not (:valid? res)
+          (throw (ex-info (:error res) {:type :bad-request :message (:error res)})))))))
+
 (s/defn create-organization :- models.organization/Organization
   [org :- models.organization/Organization
    user-id :- (s/maybe s/Uuid)
    db]
+  (validate-org-waha-url! org)
   (jdbc/with-transaction [tx db]
     (let [org-with-owner (if user-id (assoc org :owner-id user-id) org)
           id (db.organization/insert-organization org-with-owner tx)]
@@ -202,6 +210,7 @@
   [id :- s/Uuid
    org :- models.organization/Organization
    db]
+  (validate-org-waha-url! org)
   (let [rows (db.organization/update-organization id org db)]
     (if (zero? rows)
       (throw (ex-info "Organization not found" {:type :not-found :message "Organization not found"}))

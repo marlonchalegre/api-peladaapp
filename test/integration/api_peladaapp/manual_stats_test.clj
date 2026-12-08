@@ -117,3 +117,21 @@
 
     (is (= 200 (:status response)))
     (is (= 8 (:goal stat)))))
+
+(deftest list-manual-stats-membership-test
+  (let [app (-> th/*test-system* :app :app-handler)
+        db-val (-> th/*test-system* :database :database)
+        ds (if (fn? db-val) (db-val) db-val)
+        {:keys [admin-token player-token org-id org-player-id]} (setup-org-with-admin-and-player app ds "list-auth")
+        outsider-token (th/register-and-login! app {:name "Outsider" :email "outsider-ms@test.com" :password "pass123"})]
+    (app (-> (mock/request :post (str "/api/organizations/" org-id "/manual-stats"))
+             (mock/json-body [{:player-id org-player-id :year 2026 :goals 4}])
+             ((th/auth-cookie admin-token))))
+    (let [member-resp (app (-> (mock/request :get (str "/api/organizations/" org-id "/manual-stats"))
+                               (mock/query-string {:year 2026})
+                               ((th/auth-cookie player-token))))
+          outsider-resp (app (-> (mock/request :get (str "/api/organizations/" org-id "/manual-stats"))
+                                 (mock/query-string {:year 2026})
+                                 ((th/auth-cookie outsider-token))))]
+      (is (= 200 (:status member-resp)))
+      (is (= 403 (:status outsider-resp))))))

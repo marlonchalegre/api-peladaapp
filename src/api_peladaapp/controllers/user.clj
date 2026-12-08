@@ -16,32 +16,15 @@
   [user :- models.user/NewUser
    db]
   (let [email (:email user)
-        existing-user-email (when email (db.user/find-user-by-email email db))
-        existing-username (when (:username user) (db.user/find-user-by-identifier (:username user) db))]
-    (cond
-      ;; Email already taken
-      (and existing-user-email (:password existing-user-email))
-      (throw (ex-info "Email already exists" {:type :already-exist :message "Email already exists"}))
-
-      ;; Username already taken
-      (and existing-username (:password existing-username))
-      (throw (ex-info "Username already exists" {:type :already-exist :message "Username already exists"}))
-
-      ;; User exists but has no password (partial) -> Update/Claim
-      ;; We prefer matching by email for partial users if available
-      (or existing-user-email existing-username)
-      (let [existing-user (or existing-user-email existing-username)]
-        (as-> user $
-          (logic.user/encrypt-password $)
-          (do (db.user/update-user (:id existing-user) $ db)
-              (assoc user :id (:id existing-user)))))
-
-      ;; User does not exist -> Insert
-      :else
-      (as-> user $
-        (logic.user/encrypt-password $)
-        (db.user/insert-user $ db)
-        (assoc user :id $)))))
+        username (:username user)]
+    (when (and email (db.user/find-user-by-email email db))
+      (throw (ex-info "Email already exists" {:type :already-exist :message "Email already exists"})))
+    (when (and username (db.user/find-user-by-identifier username db))
+      (throw (ex-info "Username already exists" {:type :already-exist :message "Username already exists"})))
+    (as-> user $
+      (logic.user/encrypt-password $)
+      (db.user/insert-user $ db)
+      (assoc user :id $))))
 
 (s/defn update-user :- models.user/User
   [user :- models.user/UserProfileUpdate

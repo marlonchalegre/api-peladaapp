@@ -27,8 +27,12 @@
   (db.finance/add-transaction transaction db))
 
 (s/defn reverse-transaction
-  [tx-id :- s/Uuid db]
-  (db.finance/reverse-transaction tx-id db))
+  [org-id :- s/Uuid tx-id :- s/Uuid db]
+  (let [affected (db.finance/reverse-transaction org-id tx-id db)]
+    (when (zero? affected)
+      (throw (ex-info "Transaction not found"
+                      {:type :not-found :message "Transaction not found"})))
+    affected))
 
 (s/defn get-monthly-payments
   [org-id :- s/Uuid year :- s/Int month :- s/Int db]
@@ -99,9 +103,9 @@
                          ;; Mark as unpaid: reverse existing transactions if any
                          (do
                            (when existing-tx-id
-                             (db.finance/reverse-transaction existing-tx-id tx))
+                             (db.finance/reverse-transaction org-id existing-tx-id tx))
                            (when existing-fine-tx-id
-                             (db.finance/reverse-transaction existing-fine-tx-id tx))
+                             (db.finance/reverse-transaction org-id existing-fine-tx-id tx))
                            {:transaction-id nil
                             :fine-transaction-id nil}))
 

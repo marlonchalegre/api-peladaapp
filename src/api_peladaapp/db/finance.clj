@@ -57,17 +57,25 @@
         new-id (:id result)]
     (adapter.finance/db->transaction (jdbc/execute-one! db (hsql/format (-> (h/select :*) (h/from :Transactions) (h/where [:= :id new-id]))) hsql/opts))))
 
-(s/defn reverse-transaction
-  [transaction-id :- s/Uuid db]
+(s/defn reverse-transaction :- s/Int
+  [org-id :- s/Uuid transaction-id :- s/Uuid db]
   (jdbc/with-transaction [tx db]
-    (let [q1 (-> (h/update :Transactions) (h/set {:status [:cast "reversed" :transaction_status]}) (h/where [:= :id transaction-id]))
-          q2 (-> (h/update :MonthlyPayments) (h/set {:paid false :transaction_id nil}) (h/where [:= :transaction_id transaction-id]))
-          q3 (-> (h/update :MonthlyPayments) (h/set {:fine_transaction_id nil}) (h/where [:= :fine_transaction_id transaction-id]))]
-      (jdbc/execute! tx (hsql/format q1))
-      ;; If it's a base fee transaction, mark the payment as unpaid
-      (jdbc/execute! tx (hsql/format q2))
-      ;; If it's a fine transaction, just clear the link
-      (jdbc/execute! tx (hsql/format q3)))))
+    (let [q1 (-> (h/update :Transactions)
+                 (h/set {:status [:cast "reversed" :transaction_status]})
+                 (h/where [:and [:= :id transaction-id] [:= :organization_id org-id]]))
+          affected (-> (jdbc/execute-one! tx (hsql/format q1) hsql/opts)
+                       hsql/affected-rows-count)]
+      (when (pos? affected)
+        (let [q2 (-> (h/update :MonthlyPayments)
+                     (h/set {:paid [:case [:= :transaction_id transaction-id] false :else :paid]
+                             :transaction_id [:case [:= :transaction_id transaction-id] nil :else :transaction_id]
+                             :fine_transaction_id [:case [:= :fine_transaction_id transaction-id] nil :else :fine_transaction_id]})
+                     (h/where [:and
+                               [:= :organization_id org-id]
+                               [:or [:= :transaction_id transaction-id]
+                                [:= :fine_transaction_id transaction-id]]]))]
+          (jdbc/execute! tx (hsql/format q2))))
+      affected)))
 
 (s/defn count-transactions
   [org-id :- s/Uuid db]

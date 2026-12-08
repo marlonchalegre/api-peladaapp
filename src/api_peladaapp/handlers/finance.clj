@@ -64,7 +64,7 @@
              user-id (auth/get-user-id-from-request request)]
          (auth/require-organization-admin! user-id org-id db)
          (auth/require-feature-flag! org-id :finance_control db)
-         (controller.finance/reverse-transaction tx-id db)
+         (controller.finance/reverse-transaction org-id tx-id db)
          (ok {:message "Transaction reversed"}))
        (catch Exception e (exception/api-exception-handler e))))
 

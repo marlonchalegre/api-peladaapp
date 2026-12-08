@@ -87,4 +87,12 @@
 
       (testing "Player 3 (did NOT participate) can access results"
         (let [resp (app (-> (mock/request :get (str "/api/peladas/" pelada-id "/voting-results")) auth-p3))]
-          (is (= 200 (:status resp))))))))
+          (is (= 200 (:status resp)))))
+
+      (testing "Outsider (not in organization) CANNOT access voting status or results"
+        (let [outsider-token (th/register-and-login! app {:name "Outsider" :email "outsider-vote@test.com" :password "pass"})
+              auth-outsider (th/auth-cookie outsider-token)
+              status-resp (app (-> (mock/request :get (str "/api/peladas/" pelada-id "/voting-status")) auth-outsider))
+              results-resp (app (-> (mock/request :get (str "/api/peladas/" pelada-id "/voting-results")) auth-outsider))]
+          (is (= 403 (:status status-resp)))
+          (is (= 403 (:status results-resp))))))))

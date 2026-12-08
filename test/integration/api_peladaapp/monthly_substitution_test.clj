@@ -4,7 +4,7 @@
    [api-peladaapp.helpers.misc :as misc]
    [api-peladaapp.test-helpers :as th]
    [clojure.string :as str]
-   [clojure.test :refer [deftest is use-fixtures]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [ring.mock.request :as mock]))
 
 (use-fixtures :each th/test-system-fixture)
@@ -90,4 +90,31 @@
             ;; Verify substitution inactive
             (let [subs-final (decode-body (app (-> (mock/request :get (str "/api/organizations/" org-id "/substitutions")) auth)))]
               (is (not (:active (first subs-final))))
-              (is (str/starts-with? (:end_date (first subs-final)) "2026-06-06")))))))))
+              (is (str/starts-with? (:end_date (first subs-final)) "2026-06-06")))))
+
+        (testing "Cross-tenant substitution creation and ending are rejected"
+          (let [other-token (th/register-and-login! app {:name "Other Admin" :email "other-sub@ex.com" :password "p"})
+                other-auth (th/auth-cookie other-token)
+                other-org-resp (app (-> (mock/request :post "/api/organizations")
+                                        (mock/json-body {:name "Other Sub Club"})
+                                        other-auth))
+                other-org-id (misc/as-uuid (:id (decode-body other-org-resp)))
+                _ (app (-> (mock/request :post (str "/api/organizations/" org-id "/substitutions"))
+                           (mock/json-body {:permanent_player_id admin-player-id
+                                            :temporary_player_id p2-player-id
+                                            :start_date "2026-07-01"})
+                           auth))
+                active-sub-id (misc/as-uuid (:id (first (filter :active (decode-body (app (-> (mock/request :get (str "/api/organizations/" org-id "/substitutions")) auth)))))))
+                cross-create-resp (app (-> (mock/request :post (str "/api/organizations/" other-org-id "/substitutions"))
+                                           (mock/json-body {:permanent_player_id admin-player-id
+                                                            :temporary_player_id p2-player-id
+                                                            :start_date "2026-07-02"})
+                                           other-auth))
+                cross-end-resp (app (-> (mock/request :post (str "/api/organizations/" other-org-id "/substitutions/" active-sub-id "/end"))
+                                        (mock/json-body {:end_date "2026-07-05"})
+                                        other-auth))
+                subs-after (decode-body (app (-> (mock/request :get (str "/api/organizations/" org-id "/substitutions")) auth)))
+                still-active (first (filter #(= active-sub-id (misc/as-uuid (:id %))) subs-after))]
+            (is (= 404 (:status cross-create-resp)))
+            (is (= 404 (:status cross-end-resp)))
+            (is (true? (:active still-active)))))))))

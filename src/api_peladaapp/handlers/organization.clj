@@ -221,7 +221,7 @@
              end-date (get-in request [:body :end_date] (str (java.time.LocalDate/now)))]
          (auth/require-organization-admin! user-id org-id db)
          (auth/require-feature-flag! org-id :monthly_substitutions db)
-         (ok (logic.monthly-sub/end-substitution! sub-id end-date db)))
+         (ok (logic.monthly-sub/end-substitution! org-id sub-id end-date db)))
        (catch Exception e (exception/api-exception-handler e))))
 
 (defn get-organization-feature-flags [request]

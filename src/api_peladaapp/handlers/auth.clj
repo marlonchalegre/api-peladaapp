@@ -9,14 +9,17 @@
    [api-peladaapp.helpers.responses :refer [ok]]
    [api-peladaapp.logic.authorization :as auth.logic]
    [api-peladaapp.logic.password-reset :as logic.password-reset]
+   [api-peladaapp.logic.user :as logic.user]
    [buddy.auth :refer [authenticated?]]
    [buddy.auth.accessrules :refer [error]]
    [buddy.auth.backends.token :refer [jws-backend]]
    [buddy.sign.jwt :as jwt]
-   [clojure.string :as str]))
+   [clojure.string :as str])
+  (:import
+   (java.time Instant)))
 
 (def token-cookie-name "authToken")
-(def token-cookie-max-age (* 30 24 60 60))
+(def token-cookie-max-age logic.user/token-ttl-seconds)
 (def cookie-secure? (not= (System/getenv "APP_VERSION") "development"))
 
 (defn extract-token [request]
@@ -54,9 +57,18 @@
               :path "/"
               :max-age max-age})))
 
+(defn- maybe-refresh-token [request]
+  (let [claims (:identity request)
+        exp (:exp claims)
+        now (.getEpochSecond (Instant/now))
+        half-ttl (quot logic.user/token-ttl-seconds 2)]
+    (if (and (map? claims) (number? exp) (< (- exp now) half-ttl))
+      (logic.user/refresh-token claims (config/get-key :jwt-secret))
+      (extract-token request))))
+
 (defn wrap-sliding-session
-  "Middleware that re-issues the authToken cookie with renewed max-age
-  on successful responses for authenticated requests, so active users stay logged in."
+  "Middleware that re-issues the authToken cookie with renewed max-age (and refreshes
+  the JWT when less than half its TTL remains) on successful responses for authenticated requests."
   [handler]
   (fn [request]
     (let [response (handler request)
@@ -68,7 +80,7 @@
                (not (and uri (str/ends-with? uri "/avatar")))
                (not (or (get-in response [:cookies token-cookie-name])
                         (get-in response [:cookies (keyword token-cookie-name)]))))
-        (if-let [token (extract-token request)]
+        (if-let [token (maybe-refresh-token request)]
           (set-token-cookie response token)
           response)
         response))))
