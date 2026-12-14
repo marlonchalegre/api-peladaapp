@@ -203,7 +203,6 @@ jobs:
         env:
           IMAGE_TAG: ghcr.io/${{ github.repository }}:latest
           KUBECONFIG: ~/.kube/config
-        continue-on-error: true
         run: |
           echo "${{ secrets.KUBECONFIG }}" | base64 -d > /tmp/kubeconfig
           chmod 600 /tmp/kubeconfig
