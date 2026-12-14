@@ -155,7 +155,8 @@
 (defn full-details->response [data]
   (let [pelada-resp (cond-> (assoc (model->response (:pelada data))
                                    :is_admin (:is-admin data)
-                                   :has_schedule_plan (:has-schedule-plan data))
+                                   :has_schedule_plan (:has-schedule-plan data)
+                                   :waha_enabled (boolean (:waha-enabled data)))
                       (:org-default-format data) (assoc :org_default_format (:org-default-format data))
                       (:org-default-format-config data) (assoc :org_default_format_config (:org-default-format-config data)))]
     {:pelada pelada-resp

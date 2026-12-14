@@ -412,6 +412,9 @@
                       (pelada.logic/get-voting-info pelada-id player-id db)
                       nil)
         transactions (if is-admin (db.transaction/list-transactions-by-pelada pelada-id db) [])
+        waha-enabled? (if (and is-admin (= "attendance" (:status pelada)))
+                        (notifications/waha-enabled-for-org-id? (:organization-id pelada) db)
+                        false)
         org-defaults (when (and is-admin
                                 (= "open" (:status pelada))
                                 (empty? (:format-config pelada))
@@ -420,6 +423,7 @@
     (cond-> (assoc pelada-data
                    :is-admin is-admin
                    :has-schedule-plan (boolean has-schedule-plan)
+                   :waha-enabled waha-enabled?
                    :pelada-transactions transactions
                    :voting-info voting-info)
       (:format org-defaults) (assoc :org-default-format (:format org-defaults))

@@ -26,13 +26,20 @@
     (is (re-find #"/peladas/00000000-0000-0000-0000-000000000001" message))))
 
 (deftest generate-new-pelada-message-test
-  (testing "Generates new pelada notification"
+  (testing "Generates new pelada notification without empty confirmations section"
     (let [pelada-id (parse-uuid "00000000-0000-0000-0000-000000000001")
           message (notifications/generate-new-pelada-message pelada-id "2023-01-01T10:00:00Z" [])]
       (is (re-find #"⚽ \*Nova Pelada Confirmada!\* ⚽" message))
       (is (re-find #"01/01" message))
       (is (re-find #"/peladas/00000000-0000-0000-0000-000000000001" message))
-      (is (re-find #"Nenhum jogador confirmado ainda." message)))))
+      (is (not (re-find #"Confirmados:" message)))
+      (is (not (re-find #"Nenhum jogador confirmado ainda." message)))))
+  (testing "Includes confirmed players when present"
+    (let [pelada-id (parse-uuid "00000000-0000-0000-0000-000000000001")
+          message (notifications/generate-new-pelada-message pelada-id "2023-01-01T10:00:00Z"
+                                                             [{:player-name "User One" :phone "5511911111111"}])]
+      (is (re-find #"\*Confirmados:\*" message))
+      (is (re-find #"• @5511911111111 \(User One\)" message)))))
 
 (deftest generate-vote-reminder-test
   (let [players [{:player-name "User One Two Three" :phone "5511911111111"}

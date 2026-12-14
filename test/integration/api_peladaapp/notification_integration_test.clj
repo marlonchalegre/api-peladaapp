@@ -177,7 +177,8 @@
             (is (re-find #"⚽ \*Nova Pelada Confirmada! @all\*" message))
             (is (re-find #"01/01" message))
             (is (re-find #"/peladas/00000000-0000-0000-0000-000000000001" message))
-            (is (re-find #"Nenhum jogador confirmado ainda." message))
+            (is (not (re-find #"Confirmados:" message)))
+            (is (not (re-find #"Nenhum jogador confirmado ainda." message)))
             (is (= #{"all"} (set mentions)))))))))
 
 (deftest manual-notification-send-test

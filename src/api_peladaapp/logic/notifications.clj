@@ -393,20 +393,21 @@
      :teams teams
      :players-by-id players-by-id}))
 
+(defn- format-mention-list [players]
+  (->> players
+       (map #(str "• " (format-mention %)))
+       (str/join "\n")))
+
 (defn generate-attendance-reminder [pelada-id pending-players]
   (let [title "⏰ *Lembrete de Presença!* ⏰\n\nAinda temos jogadores com presença pendente para a próxima pelada:\n\n"
-        players-str (->> pending-players
-                         (map #(str "• " (format-mention %)))
-                         (str/join "\n"))]
+        players-str (format-mention-list pending-players)]
     (str title players-str "\n\nPor favor, confirmem no app o quanto antes!\n" (generate-pelada-link pelada-id))))
 
 (defn generate-priority-ending-reminder [pelada-id limit-hours pending-players]
   (let [title "⚠️ *Aviso de Encerramento de Prioridade!* ⚠️\n\nA prioridade de confirmação para os mensalistas está prestes a encerrar!\n\n"
         players-str (if (seq pending-players)
                       (str "Mensalistas ainda pendentes:\n"
-                           (->> pending-players
-                                (map #(str "• " (format-mention %)))
-                                (str/join "\n"))
+                           (format-mention-list pending-players)
                            "\n\n")
                       "")
         footer (str "A prioridade de confirmação para mensalistas encerra em breve (prazo de " (or limit-hours "") "h antes da pelada). Após esse prazo, novas confirmações de mensalistas irão para a lista de espera como diaristas.\nConfirmem no app o quanto antes!\n" (generate-pelada-link pelada-id))]
@@ -414,9 +415,7 @@
 
 (defn generate-vote-reminder [pelada-id pending-voters]
   (let [title "🗳️ *Lembrete de Votação!* 🗳️\n\nAinda faltam alguns jogadores votarem nos melhores da pelada:\n\n"
-        players-str (->> pending-voters
-                         (map #(str "• " (format-mention %)))
-                         (str/join "\n"))]
+        players-str (format-mention-list pending-voters)]
     (str title players-str "\n\nAcesse o app e deixe seu voto!\n" (generate-voting-link pelada-id))))
 
 (defn generate-casual-player-open-message [pelada-id scheduled-at]
@@ -469,14 +468,12 @@
   (let [date-str (format-date scheduled-at)
         title (str "⚽ *Nova Pelada Confirmada!* ⚽\n\nUma nova pelada foi agendada para o dia " date-str ".\n\n"
                    "A lista de presença está aberta! Acesse o app para confirmar ou recusar sua participação:\n"
-                   (generate-pelada-link pelada-id) "\n\n")
-        confirmations-title "*Confirmados:*\n"
-        confirmations-str (if (seq confirmed-players)
-                            (->> confirmed-players
-                                 (map #(str "• " (format-mention %)))
-                                 (str/join "\n"))
-                            "Nenhum jogador confirmado ainda.")]
-    (str title confirmations-title confirmations-str)))
+                   (generate-pelada-link pelada-id))]
+    (if (seq confirmed-players)
+      (str title
+           "\n\n*Confirmados:*\n"
+           (format-mention-list confirmed-players))
+      title)))
 
 (defn- pelada-full? [pelada-id db]
   (when-let [pelada (db.pelada/get-pelada pelada-id db)]
@@ -518,13 +515,28 @@
     (catch Exception e
       (log/error e "Failed to send private notifications to casual players:"))))
 
+(defn waha-enabled-for-org?
+  "Returns true when the organization has WAHA enabled and the waha_communications feature flag allows it."
+  [org flags]
+  (boolean (and org
+                (:waha-enabled org)
+                (if (nil? flags) true (true? (:waha_communications flags))))))
+
+(defn waha-enabled-for-org-id?
+  "Fetches the organization and its feature flags (short-circuiting if WAHA is disabled) and returns whether WAHA is enabled."
+  [org-id db]
+  (let [org (db.organization/get-organization org-id db)]
+    (if (and org (:waha-enabled org))
+      (waha-enabled-for-org? org (db.organization/get-organization-feature-flags org-id db))
+      false)))
+
 (defn send-notification!
   "Sends a notification if enabled for the organization."
   [org-id type data db]
   (let [org (db.organization/get-organization org-id db)
-        flags (db.organization/get-organization-feature-flags org-id db)
-        waha-enabled? (if (nil? flags) true (true? (:waha_communications flags)))]
-    (when (and org (:waha-enabled org) waha-enabled?)
+        flags (when (and org (:waha-enabled org))
+                (db.organization/get-organization-feature-flags org-id db))]
+    (when (waha-enabled-for-org? org flags)
       (let [enabled-key (case type
                           :new-pelada :waha-attendance-reminder-enabled
                           :start :waha-start-msg-enabled
