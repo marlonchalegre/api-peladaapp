@@ -39,6 +39,12 @@
                                                      :scheduled_at [[:cast "2026-09-10 19:00:00" :timestamp]]
                                                      :status [:cast "closed" :pelada_status]}])
                                          (h/returning :id))))
+        _unplayed-pelada-id (:id (exec-one! ds (-> (h/insert-into :Peladas)
+                                                   (h/values [{:organization_id org-id
+                                                               :location "Arena Unplayed"
+                                                               :scheduled_at [[:cast "2026-09-17 19:00:00" :timestamp]]
+                                                               :status [:cast "closed" :pelada_status]}])
+                                                   (h/returning :id))))
         team-a-id (:id (exec-one! ds (-> (h/insert-into :Teams) (h/values [{:pelada_id pelada-id :name "Time A"}]) (h/returning :id))))
         team-b-id (:id (exec-one! ds (-> (h/insert-into :Teams) (h/values [{:pelada_id pelada-id :name "Time B"}]) (h/returning :id))))
         _ (exec! ds (-> (h/insert-into :TeamPlayers) (h/values [{:team_id team-a-id :player_id player-id} {:team_id team-b-id :player_id voter-id}])))
@@ -70,12 +76,15 @@
       (is (nil? (:attendance_rate summary)) "No attendance records means no rate yet")
       (is (= "Org Dash" (:organization_name (first (:groups body)))))
       (is (= 1 (get-in body [:skills :ratings_count]))))
-    (testing "recent peladas carry the requesting user's own line"
+    (testing "recent peladas carry the requesting user's own line and exclude unplayed peladas"
+      (is (= 1 (count (:recent_peladas body))))
       (is (= "Time A" (get-in body [:recent_peladas 0 :user :team_name])))
       (is (= 1 (get-in body [:recent_peladas 0 :user :team_position])))
       (is (= "Org Dash" (get-in body [:recent_peladas 0 :organization_name]))))
     (testing "presence marks the pelada week as no_game when nobody recorded attendance"
-      (is (= [{:week_start "2026-09-07" :status "no_game"}] (:presence body))))))
+      (is (= [{:week_start "2026-09-07" :status "no_game"}
+              {:week_start "2026-09-14" :status "no_game"}]
+             (:presence body))))))
 
 (deftest user-profile-dashboard-presence-and-attendance-rate-test
   (let [app (-> th/*test-system* :app :app-handler)

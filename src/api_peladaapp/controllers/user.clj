@@ -209,7 +209,7 @@
      :skills (db.user/get-user-skills user-id db)
      :groups groups
      :presence (build-presence attendance)
-     :recent_peladas (->> entries
+     :recent_peladas (->> played
                           (sort-by :scheduled_at (fn [a b] (compare b a)))
                           (take 20)
                           vec)}))
