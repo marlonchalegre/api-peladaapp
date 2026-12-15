@@ -31,7 +31,7 @@
   {:player-id s/Uuid
    :name s/Str
    :position (s/maybe s/Str)
-   :average-stars s/Num
+   :average-stars (s/maybe s/Num)
    :goals s/Int
    :assists s/Int
    :own-goals s/Int})

@@ -82,3 +82,25 @@
   (if (nil? attendance-voting-enabled)
     (not (contains? gk-ids player-id))
     (boolean attendance-voting-enabled)))
+
+(def min-votes-for-score 3)
+
+(defn calculate-player-average-stars
+  "Calculate average stars for a player if at least `min-votes-for-score` distinct
+   voters evaluated them; otherwise returns nil to preserve voter anonymity."
+  [player-votes]
+  (when (>= (count player-votes) min-votes-for-score)
+    (let [distinct-voters (into #{} (map :voter-id) player-votes)]
+      (when (>= (count distinct-voters) min-votes-for-score)
+        (double (/ (transduce (map :stars) + 0 player-votes)
+                   (count player-votes)))))))
+
+(defn rank-players-by-average-stars
+  "Sort players with a visible average-stars descending (ties broken by name),
+   followed by players whose average-stars is nil."
+  [player-scores]
+  (sort-by (fn [p]
+             [(if (some? (:average-stars p)) 0 1)
+              (- (double (or (:average-stars p) 0.0)))
+              (:name p)])
+           player-scores))

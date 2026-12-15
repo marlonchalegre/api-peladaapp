@@ -206,19 +206,13 @@
                                     :own-goals (int (or (:own_goals up) 0))}))
                                participants-raw)
 
-            ;; Calculate average stars per player
             votes-by-target (group-by :target-id votes)
-            player-scores (map (fn [p]
-                                 (let [p-votes (get votes-by-target (:player-id p) [])
-                                       avg (if (seq p-votes)
-                                             (double (/ (reduce + (map :stars p-votes)) (count p-votes)))
-                                             0.0)]
-                                   (assoc p :average-stars avg)))
-                               participants)
+            player-scores (mapv (fn [p]
+                                  (let [p-votes (get votes-by-target (:player-id p) [])]
+                                    (assoc p :average-stars (vote.logic/calculate-player-average-stars p-votes))))
+                                participants)
 
-            ;; Sort for awards
-            mvp (->> player-scores
-                     (sort-by :average-stars >))
+            mvp (vote.logic/rank-players-by-average-stars player-scores)
             strikers (->> player-scores
                           (filter #(> (:goals %) 0))
                           (sort-by :goals >)

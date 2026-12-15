@@ -72,3 +72,37 @@
 
     (testing "Nil voter-team (e.g. global/fixed gk) should not throw"
       (is (nil? (vote.logic/ensure-same-team nil team-2))))))
+
+(deftest test-calculate-player-average-stars
+  (let [v1 (parse-uuid "00000000-0000-0000-0000-000000000001")
+        v2 (parse-uuid "00000000-0000-0000-0000-000000000002")
+        v3 (parse-uuid "00000000-0000-0000-0000-000000000003")
+        v4 (parse-uuid "00000000-0000-0000-0000-000000000004")]
+    (testing "Returns nil when there are 0, 1, or 2 votes"
+      (is (nil? (vote.logic/calculate-player-average-stars [])))
+      (is (nil? (vote.logic/calculate-player-average-stars [{:voter-id v1 :stars 5}])))
+      (is (nil? (vote.logic/calculate-player-average-stars [{:voter-id v1 :stars 5}
+                                                            {:voter-id v2 :stars 3}]))))
+
+    (testing "Counts distinct voters rather than total rows"
+      (is (nil? (vote.logic/calculate-player-average-stars [{:voter-id v1 :stars 5}
+                                                            {:voter-id v1 :stars 4}
+                                                            {:voter-id v2 :stars 3}]))))
+
+    (testing "Returns average when at least 3 distinct voters evaluated the player"
+      (is (= 4.0 (vote.logic/calculate-player-average-stars [{:voter-id v1 :stars 5}
+                                                             {:voter-id v2 :stars 4}
+                                                             {:voter-id v3 :stars 3}])))
+      (is (= 4.25 (vote.logic/calculate-player-average-stars [{:voter-id v1 :stars 5}
+                                                              {:voter-id v2 :stars 4}
+                                                              {:voter-id v3 :stars 3}
+                                                              {:voter-id v4 :stars 5}]))))))
+
+(deftest test-rank-players-by-average-stars
+  (testing "Places players with visible average-stars first descending, then nil players"
+    (let [players [{:name "NoVotes" :average-stars nil}
+                   {:name "Second" :average-stars 3.5}
+                   {:name "First" :average-stars 4.5}
+                   {:name "AlsoNoVotes" :average-stars nil}]
+          ranked (vote.logic/rank-players-by-average-stars players)]
+      (is (= ["First" "Second" "AlsoNoVotes" "NoVotes"] (mapv :name ranked))))))

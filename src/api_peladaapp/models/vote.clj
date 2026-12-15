@@ -37,7 +37,7 @@
    (s/optional-key :avatar-filename) (s/maybe s/Str)
    (s/optional-key :user-id) (s/maybe s/Uuid)
    :position (s/maybe s/Str)
-   :average-stars s/Num
+   :average-stars (s/maybe s/Num)
    :goals s/Int
    :assists s/Int
    :own-goals s/Int})
