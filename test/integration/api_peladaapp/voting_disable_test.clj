@@ -33,8 +33,7 @@
         ;; Admin creates org
         org-id (:id (th/decode-body (app (-> (mock/request :post "/api/organizations")
                                              (mock/json-body {:name "Voting Test Org"})
-                                             auth1))))
-        _ (jdbc/execute! ds ["UPDATE \"OrganizationFeatureFlags\" SET peer_voting = TRUE WHERE organization_id = ?" (parse-uuid org-id)])]
+                                             auth1))))]
 
     ;; Add P1 and P2 to org
     (doseq [email ["vd-p1@test.com" "vd-p2@test.com"]]
@@ -112,8 +111,7 @@
 
         org-id (:id (th/decode-body (app (-> (mock/request :post "/api/organizations")
                                              (mock/json-body {:name "GK Test Org"})
-                                             auth1))))
-        _ (jdbc/execute! ds ["UPDATE \"OrganizationFeatureFlags\" SET peer_voting = TRUE WHERE organization_id = ?" (parse-uuid org-id)])]
+                                             auth1))))]
 
     (let [uid (th/user-id-by-email ds "gk@test.com")]
       (exec! ds (-> (h/insert-into :OrganizationPlayers) (h/values [{:organization_id (misc/as-uuid org-id) :user_id (misc/as-uuid uid) :member_type [:cast "diarista" :member_type]}]))))

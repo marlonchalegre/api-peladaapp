@@ -13,8 +13,7 @@
     (when-not pelada
       (throw (ex-info "Pelada not found" {:type :not-found :message "Pelada not found"})))
     (let [org-id (:organization-id pelada)]
-      (auth/require-organization-member! user-id org-id db)
-      (auth/require-feature-flag! org-id :peer_voting db))
+      (auth/require-organization-member! user-id org-id db))
     pelada))
 
 (defn batch-cast [request]

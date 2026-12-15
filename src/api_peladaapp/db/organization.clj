@@ -359,7 +359,7 @@
    flags :- {s/Keyword s/Any}
    db]
   (let [allowed-keys [:finance_control :waha_communications :player_characteristics
-                      :monthly_substitutions :org_statistics :peer_voting
+                      :monthly_substitutions :org_statistics
                       :unlimited_members :unlimited_peladas]
         flags-row (select-keys flags allowed-keys)
         query (-> (h/update :OrganizationFeatureFlags)
@@ -387,7 +387,6 @@
                               :player_characteristics is-test?
                               :monthly_substitutions is-test?
                               :org_statistics is-test?
-                              :peer_voting is-test?
                               :unlimited_members is-test?
                               :unlimited_peladas is-test?}]))]
     (jdbc/execute! db (hsql/format query) hsql/opts)))

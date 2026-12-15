@@ -60,7 +60,6 @@
    :player_characteristics "Ficha de Atributos do Jogador"
    :monthly_substitutions "Mensalistas Substitutos"
    :org_statistics "Estatísticas & Analytics"
-   :peer_voting "Votação Pós-Jogo"
    :unlimited_members "Membros Ilimitados"
    :unlimited_peladas "Peladas Ilimitadas"})
 
