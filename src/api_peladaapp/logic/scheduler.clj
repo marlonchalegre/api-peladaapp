@@ -127,14 +127,15 @@
             (let [player-id (:player-id r)
                   vote-count (:vote-count r)]
               (if (logic.grade/sufficient-votes-for-grade-update? vote-count)
-                (let [avg-stars (:avg-stars r)
-                      performance (logic.grade/performance-from-stars avg-stars)
+                (let [performance (or (:score r)
+                                      (logic.grade/performance-from-stars (:avg-stars r)))
                       current-player (db.player/get-player player-id db)
-                      current-grade (or (:grade current-player) 5.0)
+                      current-grade (double (or (:grade current-player) 5.0))
                       new-grade (logic.grade/calculate-new-grade current-grade performance)]
-                  (log/info (format "Updating player %s grade: %.2f -> %.2f (perf: %.2f, votes: %d)"
-                                    player-id current-grade new-grade performance (int (or vote-count 0))))
-                  (db.player/update-player-grade player-id new-grade db))
+                  (when (not= new-grade current-grade)
+                    (log/info (format "Updating player %s grade: %.2f -> %.2f (perf: %.2f, votes: %d)"
+                                      player-id current-grade new-grade performance (int (or vote-count 0))))
+                    (db.player/update-player-grade player-id new-grade db)))
                 (log/info (format "Skipping grade update for player %s: insufficient votes (%d < %d)"
                                   player-id (int (or vote-count 0)) logic.grade/min-votes-for-grade-update)))))
 

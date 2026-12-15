@@ -6,7 +6,10 @@
    [honey.sql.helpers :as h]
    [medley.core :as medley.core]
    [next.jdbc :as jdbc]
-   [schema.core :as s]))
+   [schema.core :as s])
+  (:import
+   [java.sql Timestamp]
+   [java.time Duration Instant]))
 
 (s/defn insert-organization :- s/Uuid
   [organization
@@ -175,10 +178,14 @@
         all-players (h/union
                      (-> (h/select :player_id) (h/from :PlayerParticipation))
                      (-> (h/select :player_id) (h/from :ManualStats) (h/where (cond-> [:and [:= :organization_id id-uuid]] (pos? year) (conj [:= :year year])))))
+        one-day-ago (Timestamp/from (.minus (Instant/now) (Duration/ofHours 24)))
         player-ratings (-> (h/select [:v.target_id :player_id] [[:avg :v.stars] :avg_rating])
                            (h/from [:Votes :v])
                            (h/join [:Peladas :p] [:= :v.pelada_id :p.id])
-                           (h/where (into [:and [:= :p.organization_id id-uuid]] where-year))
+                           (h/where (into [:and
+                                           [:= :p.organization_id id-uuid]
+                                           [:or [:is :p.closed_at nil] [:< :p.closed_at one-day-ago]]]
+                                          where-year))
                            (h/group-by :v.target_id))
         final-query (-> (h/with [:RawParticipation raw-participation]
                                 [:PlayerParticipation player-participation]

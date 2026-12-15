@@ -65,14 +65,17 @@
   (ensure-voting-window-open pelada)
   pelada)
 
+(def ^:private voting-window-hours 24)
+
 (defn voting-open?
-  "Check if voting is currently open for this pelada."
+  "Check if voting is currently open for this pelada without throwing exceptions."
   [pelada]
-  (try
-    (validate-voting-eligibility pelada)
-    true
-    (catch Exception _
-      false)))
+  (boolean
+   (when (and (= "closed" (:status pelada))
+              (:closed-at pelada))
+     (let [closed-instant (time/->instant (:closed-at pelada))
+           duration (Duration/between closed-instant (Instant/now))]
+       (not (pos? (.compareTo duration (Duration/ofHours voting-window-hours))))))))
 
 (defn player-voting-enabled?
   "Determine if a player is enabled to vote in a pelada.
