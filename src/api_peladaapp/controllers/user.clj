@@ -6,7 +6,6 @@
    [api-peladaapp.db.user :as db.user]
    [api-peladaapp.helpers.pagination :as pagination]
    [api-peladaapp.helpers.time :as helpers.time]
-   [api-peladaapp.logic.grade :as logic.grade]
    [api-peladaapp.logic.user :as logic.user]
    [api-peladaapp.models.user :as models.user]
    [clojure.string :as str]
@@ -175,18 +174,15 @@
                                     peladas))
                              per-org))
         played (filter :user entries)
-        rating-samples (keep #(get-in % [:user :avg_stars]) played)
-        avg-stars (if (seq rating-samples)
-                    (/ (reduce + rating-samples) (count rating-samples))
-                    0.0)
+        score-samples (keep #(get-in % [:user :score]) played)
+        avg-rating (when (seq score-samples)
+                     (/ (reduce + score-samples) (count score-samples)))
         attendance (db.user/list-user-peladas-with-attendance user-id year db)
         decided (filter #(contains? #{"confirmed" "declined"}
                                     (some-> (:attendance_status %) name))
                         attendance)
         present (count (filter #(= "confirmed" (some-> (:attendance_status %) name)) decided))
-        summary {:avg_rating (when (seq rating-samples)
-                               (logic.grade/performance-from-stars avg-stars))
-                 :avg_stars (when (seq rating-samples) avg-stars)
+        summary {:avg_rating avg-rating
                  :matches_played (count played)
                  :goals (reduce + 0 (map #(get-in % [:user :goals] 0) played))
                  :assists (reduce + 0 (map #(get-in % [:user :assists] 0) played))

@@ -31,11 +31,17 @@
                 :waha-vote-reminder-enabled false}
                db)
 
-            ;; 2. Setup user and player
-            voter-user-id (db.user/insert-user {:email "voter@test.com" :password "pwd" :name "Voter" :username "voter"} db)
-            voter-player-id (db.player/insert-player {:organization-id org-id :user-id voter-user-id :grade 5.0} db)
+            ;; 2. Setup users and players (3 voters + 1 target + 1 low-vote target)
+            voter1-user-id (db.user/insert-user {:email "voter@test.com" :password "pwd" :name "Voter 1" :username "voter1"} db)
+            voter1-player-id (db.player/insert-player {:organization-id org-id :user-id voter1-user-id :grade 5.0} db)
+            voter2-user-id (db.user/insert-user {:email "voter2@test.com" :password "pwd" :name "Voter 2" :username "voter2"} db)
+            voter2-player-id (db.player/insert-player {:organization-id org-id :user-id voter2-user-id :grade 5.0} db)
+            voter3-user-id (db.user/insert-user {:email "voter3@test.com" :password "pwd" :name "Voter 3" :username "voter3"} db)
+            voter3-player-id (db.player/insert-player {:organization-id org-id :user-id voter3-user-id :grade 5.0} db)
             target-user-id (db.user/insert-user {:email "target@test.com" :password "pwd" :name "Target" :username "target"} db)
             target-player-id (db.player/insert-player {:organization-id org-id :user-id target-user-id :grade 5.0} db)
+            low-vote-user-id (db.user/insert-user {:email "lowvote@test.com" :password "pwd" :name "Low Vote" :username "lowvote"} db)
+            low-vote-player-id (db.player/insert-player {:organization-id org-id :user-id low-vote-user-id :grade 7.0} db)
 
             ;; 3. Create a Pelada closed 25h ago
             now (java.time.OffsetDateTime/now)
@@ -48,23 +54,32 @@
 
         (jdbc/execute! db (hsql/format (-> (h/insert-into :Attendance)
                                            (h/values [{:pelada_id (misc/as-uuid pelada-id) :player_id (misc/as-uuid target-player-id) :status [:cast "confirmed" :attendance_status] :voting_enabled true}
-                                                      {:pelada_id (misc/as-uuid pelada-id) :player_id (misc/as-uuid voter-player-id) :status [:cast "confirmed" :attendance_status] :voting_enabled true}]))))
+                                                      {:pelada_id (misc/as-uuid pelada-id) :player_id (misc/as-uuid low-vote-player-id) :status [:cast "confirmed" :attendance_status] :voting_enabled true}
+                                                      {:pelada_id (misc/as-uuid pelada-id) :player_id (misc/as-uuid voter1-player-id) :status [:cast "confirmed" :attendance_status] :voting_enabled true}
+                                                      {:pelada_id (misc/as-uuid pelada-id) :player_id (misc/as-uuid voter2-player-id) :status [:cast "confirmed" :attendance_status] :voting_enabled true}
+                                                      {:pelada_id (misc/as-uuid pelada-id) :player_id (misc/as-uuid voter3-player-id) :status [:cast "confirmed" :attendance_status] :voting_enabled true}]))))
 
-    ;; 4. Add a vote for the target player (e.g., 1 star to drastically change grade)
-        (db.vote/insert-vote {:pelada-id pelada-id :voter-id voter-player-id :target-id target-player-id :stars 1} db)
+    ;; 4. Add 3 votes for target player (1 star -> clamped to -0.35 => 4.65) and 1 vote for low-vote player
+        (db.vote/insert-vote {:pelada-id pelada-id :voter-id voter1-player-id :target-id target-player-id :stars 1} db)
+        (db.vote/insert-vote {:pelada-id pelada-id :voter-id voter2-player-id :target-id target-player-id :stars 1} db)
+        (db.vote/insert-vote {:pelada-id pelada-id :voter-id voter3-player-id :target-id target-player-id :stars 1} db)
+        (db.vote/insert-vote {:pelada-id pelada-id :voter-id voter1-player-id :target-id low-vote-player-id :stars 1} db)
 
     ;; Ensure reminder doesn't exist yet
         (is (nil? (db.reminder/get-last-reminder-at pelada-id "vote_ended" db)))
 
-    ;; Ensure initial grade is 5.0
+    ;; Ensure initial grades
         (is (= 5.0 (:grade (db.player/get-player target-player-id db))))
+        (is (= 7.0 (:grade (db.player/get-player low-vote-player-id db))))
 
     ;; 5. Run scheduler
         (scheduler/execute-tasks! db)
 
-    ;; 6. Verify grade was updated
-        (let [new-grade (:grade (db.player/get-player target-player-id db))]
-          (is (not= 5.0 new-grade) "Grade should have been recalculated based on the vote"))
+    ;; 6. Verify target grade was clamped-updated and low-vote player was skipped
+        (let [new-grade (:grade (db.player/get-player target-player-id db))
+              low-vote-grade (:grade (db.player/get-player low-vote-player-id db))]
+          (is (< (Math/abs (- 4.65 (double new-grade))) 0.001) "Grade should be clamped to -0.35 (5.0 -> 4.65)")
+          (is (< (Math/abs (- 7.0 (double low-vote-grade))) 0.001) "Grade should not update when vote count < 2"))
 
     ;; 7. Verify reminder was inserted to prevent infinite loops
         (is (some? (db.reminder/get-last-reminder-at pelada-id "vote_ended" db))

@@ -76,7 +76,43 @@
         (is (= 1 (:team_position user-line)))
         (is (= 1 (:goals user-line)))
         (is (= 1 (:assists user-line)))
+        (is (= 10.0 (:score user-line)))
+        (is (nil? (:avg_stars user-line)))
         (is (true? (:is_mvp user-line)))))))
+
+(deftest organization-history-hides-live-voting-scores-test
+  (let [app (-> th/*test-system* :app :app-handler)
+        db-val (-> th/*test-system* :database :database)
+        ds (if (fn? db-val) (db-val) db-val)
+        token (th/register-and-login! app {:name "Live Player" :email "live_player@test.com" :password "pass123"})
+        _ (th/register-and-login! app {:name "Live Voter" :email "live_voter@test.com" :password "pass123"})
+        player-user-id (th/user-id-by-email ds "live_player@test.com")
+        voter-user-id (th/user-id-by-email ds "live_voter@test.com")
+        org-id (:id (exec-one! ds (-> (h/insert-into :Organizations) (h/values [{:name "Org Live Voting"}]) (h/returning :id))))
+        _ (exec! ds (-> (h/insert-into :OrganizationPlayers) (h/values [{:organization_id org-id :user_id player-user-id :grade 5.0 :member_type [:cast "mensalista" :member_type]}
+                                                                        {:organization_id org-id :user_id voter-user-id :grade 5.0 :member_type [:cast "mensalista" :member_type]}])))
+        player-id (:id (exec-one! ds (-> (h/select :id) (h/from :OrganizationPlayers) (h/where [:= :user_id player-user-id] [:= :organization_id org-id]))))
+        voter-id (:id (exec-one! ds (-> (h/select :id) (h/from :OrganizationPlayers) (h/where [:= :user_id voter-user-id] [:= :organization_id org-id]))))
+        recent-closed-at (java.sql.Timestamp/from (.minus (java.time.Instant/now) (java.time.Duration/ofHours 1)))
+        pelada-id (:id (exec-one! ds (-> (h/insert-into :Peladas)
+                                         (h/values [{:organization_id org-id
+                                                     :scheduled_at [[:cast "2026-09-10 19:00:00" :timestamp]]
+                                                     :closed_at recent-closed-at
+                                                     :status [:cast "closed" :pelada_status]}])
+                                         (h/returning :id))))
+        team-a-id (:id (exec-one! ds (-> (h/insert-into :Teams) (h/values [{:pelada_id pelada-id :name "Time A"}]) (h/returning :id))))
+        _ (exec! ds (-> (h/insert-into :TeamPlayers) (h/values [{:team_id team-a-id :player_id player-id}])))
+        _ (exec! ds (-> (h/insert-into :Votes) (h/values [{:pelada_id pelada-id :voter_id voter-id :target_id player-id :stars 5}])))
+        response (app (-> (mock/request :get (str "/api/organizations/" org-id "/history"))
+                          (mock/query-string {:year 2026})
+                          ((th/auth-cookie token))))
+        body (th/decode-body response)
+        user-line (-> body first :user)]
+    (testing "score and is_mvp stay hidden while the 24h voting period is still open"
+      (is (= 200 (:status response)))
+      (is (some? user-line))
+      (is (nil? (:score user-line)))
+      (is (false? (:is_mvp user-line))))))
 
 (deftest organization-history-empty-test
   (let [app (-> th/*test-system* :app :app-handler)

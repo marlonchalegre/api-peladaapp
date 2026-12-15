@@ -208,7 +208,7 @@
    number of finished matches and participating players."
   [organization-id :- s/Uuid year :- s/Int db]
   (let [id-uuid [:cast organization-id :uuid]
-        query (-> (h/select :p.id :p.scheduled_at :p.location :p.max_players
+        query (-> (h/select :p.id :p.scheduled_at :p.location :p.max_players :p.status :p.closed_at
                             [[:count [:distinct :m.id]] :matches_count]
                             [[:count [:distinct :tp.player_id]] :players_count])
                   (h/from [:Peladas :p])
@@ -218,7 +218,7 @@
                   (h/where (cond-> [:and [:= :p.organization_id id-uuid]
                                     [:= :p.status [:cast "closed" :pelada_status]]]
                              (pos? year) (conj [:= [:to_char :p.scheduled_at "YYYY"] (str year)])))
-                  (h/group-by :p.id :p.scheduled_at :p.location :p.max_players)
+                  (h/group-by :p.id :p.scheduled_at :p.location :p.max_players :p.status :p.closed_at)
                   (h/order-by [:p.scheduled_at :desc]))]
     (jdbc/execute! db (hsql/format query) hsql/opts)))
 

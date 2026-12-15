@@ -97,7 +97,7 @@
         org {:id org-id :name "Org 1" :waha-vote-ended-msg-enabled true :waha-vote-reminder-enabled true}
         pelada {:id (random-uuid) :organization-id org-id}
         player-id (random-uuid)
-        ranking [{:player-id player-id :avg-stars 4.5}]
+        ranking [{:player-id player-id :avg-stars 4.5 :vote-count 2}]
         db nil]
     (testing "no peladas or reminders"
       (with-redefs [db.pelada/list-peladas-for-vote-notification (fn [_] [])
@@ -142,6 +142,19 @@
                       db.pelada/list-peladas-for-vote-reminders (fn [_] [])]
           (check-ended! db)
           (is (false? @notification-sent)))))
+
+    (testing "skips grade update when player has fewer than 2 votes"
+      (let [grade-updated (atom false)]
+        (with-redefs [db.pelada/list-peladas-for-vote-notification (fn [_] [pelada])
+                      db.organization/get-organization (fn [_ _] (assoc org :waha-vote-ended-msg-enabled false))
+                      db.vote/list-ranking-by-pelada (fn [_ _] [{:player-id player-id :avg-stars 1.0 :vote-count 1}])
+                      db.player/get-player (fn [_ _] {:id player-id :grade 7.0})
+                      db.player/update-player-grade (fn [& _] (reset! grade-updated true))
+                      notifications/send-notification! (fn [& _] nil)
+                      db.reminder/insert-reminder! (fn [& _] nil)
+                      db.pelada/list-peladas-for-vote-reminders (fn [_] [])]
+          (check-ended! db)
+          (is (false? @grade-updated)))))
 
     (testing "process vote reminders when enabled"
       (let [notification-sent (atom false)

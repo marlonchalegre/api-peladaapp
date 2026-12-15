@@ -94,7 +94,7 @@
           body (th/decode-body response)
           stat (first (filter #(= "User Rating" (:player_name %)) body))]
       (is (= 200 (:status response)))
-      (is (= 4.5 (:avg_rating stat))))))
+      (is (= 9.5 (:avg_rating stat))))))
 
 (deftest zero-stats-player-test
   (let [app (-> th/*test-system* :app :app-handler)

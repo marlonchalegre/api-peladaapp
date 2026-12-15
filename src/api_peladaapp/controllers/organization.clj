@@ -15,8 +15,10 @@
    [api-peladaapp.db.vote :as db.vote]
    [api-peladaapp.helpers.pagination :as pagination]
    [api-peladaapp.helpers.time :as helpers.time]
+   [api-peladaapp.logic.grade :as logic.grade]
    [api-peladaapp.logic.notifications :as notifications]
    [api-peladaapp.logic.pelada-summary :as logic.pelada-summary]
+   [api-peladaapp.logic.vote :as logic.vote]
    [api-peladaapp.logic.waha :as waha]
    [api-peladaapp.models.organization :as models.organization]
    [clojure.string :as str]
@@ -269,13 +271,17 @@
          (group-by :player_id)
          (map (fn [[player-id player-rows]]
                 (let [first-row (first player-rows)
+                      raw-stars (double (or (:avg_rating first-row) 0.0))
+                      avg-rating (if (pos? raw-stars)
+                                   (logic.grade/performance-from-stars raw-stars)
+                                   0.0)
                       base {:player_id (:player_id first-row)
                             :user_id (:user_id first-row)
                             :player_name (:player_name first-row)
                             :player_position (:player_position first-row)
                             :avatar_filename (:avatar_filename first-row)
                             :peladas_played (:peladas_count first-row)
-                            :avg_rating (:avg_rating first-row)
+                            :avg_rating avg-rating
                             :titles (get titles player-id 0)
                             :total_peladas (count participations)
                             :goal 0
@@ -338,6 +344,8 @@
             participants-by-pelada (group-by :pelada_id participants)]
         (mapv (fn [pelada]
                 (let [pelada-id (:id pelada)
+                      voting-open? (logic.vote/voting-open? {:status (:status pelada)
+                                                             :closed-at (:closed_at pelada)})
                       standings (get standings-by-pelada pelada-id [])
                       line-participants (get participants-by-pelada pelada-id [])
                       champ (logic.pelada-summary/champion standings)
@@ -360,8 +368,10 @@
                             :goals (int (or (:goals user-line) 0))
                             :assists (int (or (:assists user-line) 0))
                             :own_goals (int (or (:own_goals user-line) 0))
-                            :avg_stars (some-> (:avg_stars user-line) double)
-                            :is_mvp (= (:player_id user-line) (:player_id (:mvp awards)))
+                            :score (when-not voting-open?
+                                     (some-> (:avg_stars user-line) double logic.grade/performance-from-stars))
+                            :is_mvp (and (not voting-open?)
+                                         (= (:player_id user-line) (:player_id (:mvp awards))))
                             :is_garcom (= (:player_id user-line) (:player_id (:garcom awards)))})}))
               peladas)))))
 

@@ -72,7 +72,7 @@
       (is (= 1 (:titles summary)))
       (is (= 1 (:mvp_count summary)))
       (is (= 10.0 (:avg_rating summary)) "A single 5-star vote maps to a 10 performance score")
-      (is (= 5.0 (:avg_stars summary)))
+      (is (nil? (:avg_stars summary)) "Star ratings are not exposed outside voting")
       (is (nil? (:attendance_rate summary)) "No attendance records means no rate yet")
       (is (= "Org Dash" (:organization_name (first (:groups body)))))
       (is (= 1 (get-in body [:skills :ratings_count]))))
@@ -80,7 +80,8 @@
       (is (= 1 (count (:recent_peladas body))))
       (is (= "Time A" (get-in body [:recent_peladas 0 :user :team_name])))
       (is (= 1 (get-in body [:recent_peladas 0 :user :team_position])))
-      (is (= "Org Dash" (get-in body [:recent_peladas 0 :organization_name]))))
+      (is (= "Org Dash" (get-in body [:recent_peladas 0 :organization_name])))
+      (is (= 10.0 (get-in body [:recent_peladas 0 :user :score]))))
     (testing "presence marks the pelada week as no_game when nobody recorded attendance"
       (is (= [{:week_start "2026-09-07" :status "no_game"}
               {:week_start "2026-09-14" :status "no_game"}]
