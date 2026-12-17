@@ -77,6 +77,12 @@
            duration (Duration/between closed-instant (Instant/now))]
        (not (pos? (.compareTo duration (Duration/ofHours voting-window-hours))))))))
 
+(defn voting-ended?
+  "Check if the pelada is closed and its voting window has ended."
+  [pelada]
+  (boolean (and (= "closed" (:status pelada))
+                (not (voting-open? pelada)))))
+
 (defn player-voting-enabled?
   "Determine if a player is enabled to vote in a pelada.
    If player has an explicit status in attendance, respects their voting_enabled flag.

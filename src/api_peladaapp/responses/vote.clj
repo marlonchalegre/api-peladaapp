@@ -57,5 +57,6 @@
    :has-voted s/Bool
    :eligible-players [EligiblePlayer]
    (s/optional-key :current-votes) [VoteResponse]
+   (s/optional-key :voting_ended) s/Bool
    (s/optional-key :voter-player-id) (s/maybe s/Uuid)
    (s/optional-key :message) s/Str})

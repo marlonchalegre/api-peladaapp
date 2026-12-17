@@ -61,9 +61,11 @@
    db]
   (let [pelada (db.pelada/get-pelada pelada-id db) ;; Re-fetch pelada to ensure latest status and closed_at
         can-vote (try (logic.vote/validate-voting-eligibility pelada) true (catch Exception _ false))
+        voting-ended (logic.vote/voting-ended? pelada)
         has-voted (db.vote/has-voter-voted? pelada-id player-id db)]
     {:can-vote can-vote
      :has-voted has-voted
+     :voting-ended voting-ended
      :eligible-players [] ;; In this simplified context we don't need players
      :message (if (not can-vote)
                 "Voting is not open or has closed."

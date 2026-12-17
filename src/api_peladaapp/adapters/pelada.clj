@@ -176,6 +176,7 @@
                     {:is_voting_open (:voting-open? v)
                      :can_vote (:can-vote? v)
                      :has_voted (:has-voted? v)
+                     :voting_ended (:voting-ended v)
                      :votes_cast (:votes-cast v)})
      :users_map (into {} (map (fn [[k v]] [k (user->response v)]) (:users-map data)))
      :org_players_map (into {} (map (fn [[k v]] [k (player->response v)]) (:org-players-map data)))}))

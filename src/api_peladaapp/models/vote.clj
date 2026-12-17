@@ -63,6 +63,7 @@
    :has-voted s/Bool
    :eligible-players [EligiblePlayer]
    (s/optional-key :is-admin) s/Bool
+   (s/optional-key :voting-ended) s/Bool
    (s/optional-key :current-votes) [Vote]
    (s/optional-key :voter-player-id) (s/maybe s/Uuid)
    (s/optional-key :message) s/Str})

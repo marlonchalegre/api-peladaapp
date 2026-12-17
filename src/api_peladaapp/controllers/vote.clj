@@ -71,7 +71,8 @@
 (s/defn get-voting-info :- models.vote/VotingInfo
   "Get voting eligibility info for a voter in a pelada."
   [pelada-id :- s/Uuid user-id :- s/Uuid db]
-  (let [pelada (db.pelada/get-pelada pelada-id db)]
+  (let [pelada (db.pelada/get-pelada pelada-id db)
+        voting-ended? (vote.logic/voting-ended? pelada)]
     (try
       (vote.logic/validate-voting-eligibility pelada)
       (let [org-id (:organization-id pelada)
@@ -120,6 +121,7 @@
             {:can-vote (and participated voter-voting-enabled?)
              :has-voted has-voted
              :is-admin is-admin
+             :voting-ended voting-ended?
              :eligible-players eligible-players
              :current-votes current-votes
              :voter-player-id voter-player-id})))
@@ -127,6 +129,7 @@
         (let [data (ex-data e)]
           {:can-vote false
            :has-voted false
+           :voting-ended voting-ended?
            :eligible-players []
            :message (or (:message data) (.getMessage e))})))))
 

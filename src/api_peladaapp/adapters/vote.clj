@@ -48,6 +48,7 @@
       :eligible_players eligible-players
       :current_votes current-votes}
      :is_admin (:is-admin model)
+     :voting_ended (:voting-ended model)
      :voter_player_id (:voter-player-id model)
      :message (:message model))))
 

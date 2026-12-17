@@ -79,6 +79,7 @@
                     db.vote/has-voter-voted? (fn [_ _ _] false)]
         (is (= {:can-vote true
                 :has-voted false
+                :voting-ended false
                 :eligible-players []
                 :message ""}
                (pelada.logic/get-voting-info p-id v-id {})))))
@@ -89,6 +90,7 @@
                     db.vote/has-voter-voted? (fn [_ _ _] true)]
         (is (= {:can-vote false
                 :has-voted true
+                :voting-ended true
                 :eligible-players []
                 :message "Voting is not open or has closed."}
                (pelada.logic/get-voting-info p-id v-id {})))))))
