@@ -235,7 +235,65 @@
           msg (notifications/generate-matches-results-message data)]
       (is (re-find #"Gols sofridos:" msg))
       (is (re-find #"Fixed Home GK 2" msg))
-      (is (re-find #"Fixed Away GK 5" msg)))))
+      (is (re-find #"Fixed Away GK 5" msg))))
+
+  (testing "calculates fixed goalkeeper goals conceded across all matches with 4 rotating teams"
+    (let [gk-azul (parse-uuid "00000000-0000-0000-0000-000000000101")
+          gk-laranja (parse-uuid "00000000-0000-0000-0000-000000000102")
+          t1 (parse-uuid "00000000-0000-0000-0000-000000000001")
+          t2 (parse-uuid "00000000-0000-0000-0000-000000000002")
+          t3 (parse-uuid "00000000-0000-0000-0000-000000000003")
+          t4 (parse-uuid "00000000-0000-0000-0000-000000000004")
+          data {:pelada {:fixed-goalkeepers true
+                         :home-fixed-goalkeeper-id gk-azul
+                         :away-fixed-goalkeeper-id gk-laranja}
+                :teams [{:id t1 :name "Time 1"}
+                        {:id t2 :name "Time 2"}
+                        {:id t3 :name "Time 3"}
+                        {:id t4 :name "Time 4"}]
+                :matches [{:id (parse-uuid "00000000-0000-0000-0000-000000000201") :home-team-id t1 :away-team-id t2 :home-score 0 :away-score 2}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000202") :home-team-id t3 :away-team-id t4 :home-score 1 :away-score 2}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000203") :home-team-id t1 :away-team-id t3 :home-score 0 :away-score 1}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000204") :home-team-id t4 :away-team-id t2 :home-score 2 :away-score 0}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000205") :home-team-id t2 :away-team-id t3 :home-score 1 :away-score 2}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000206") :home-team-id t4 :away-team-id t1 :home-score 1 :away-score 0}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000207") :home-team-id t2 :away-team-id t4 :home-score 2 :away-score 1}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000208") :home-team-id t3 :away-team-id t1 :home-score 1 :away-score 0}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000209") :home-team-id t1 :away-team-id t2 :home-score 1 :away-score 2}
+                          {:id (parse-uuid "00000000-0000-0000-0000-000000000210") :home-team-id t3 :away-team-id t4 :home-score 0 :away-score 1}]
+                :lineups []
+                :team-players [{:player_id gk-azul :player_name "Goleiro Azul"}
+                               {:player_id gk-laranja :player_name "Goleiro Laranja"}]}
+          msg (notifications/generate-matches-results-message data)]
+      (is (re-find #"Gols sofridos:" msg))
+      (is (re-find #"Goleiro Laranja 9" msg))
+      (is (re-find #"Goleiro Azul 11" msg))))
+
+  (testing "combines partial match lineups with fixed goalkeeper fallback for unseeded matches"
+    (let [gk-home (parse-uuid "00000000-0000-0000-0000-000000000101")
+          gk-away (parse-uuid "00000000-0000-0000-0000-000000000102")
+          t1 (parse-uuid "00000000-0000-0000-0000-000000000001")
+          t2 (parse-uuid "00000000-0000-0000-0000-000000000002")
+          t3 (parse-uuid "00000000-0000-0000-0000-000000000003")
+          t4 (parse-uuid "00000000-0000-0000-0000-000000000004")
+          m1 (parse-uuid "00000000-0000-0000-0000-000000000201")
+          m2 (parse-uuid "00000000-0000-0000-0000-000000000202")
+          data {:pelada {:fixed-goalkeepers true
+                         :home-fixed-goalkeeper-id gk-home
+                         :away-fixed-goalkeeper-id gk-away}
+                :teams [{:id t1 :name "Time 1"}
+                        {:id t2 :name "Time 2"}
+                        {:id t3 :name "Time 3"}
+                        {:id t4 :name "Time 4"}]
+                :matches [{:id m1 :home-team-id t1 :away-team-id t2 :home-score 1 :away-score 3}
+                          {:id m2 :home-team-id t3 :away-team-id t4 :home-score 2 :away-score 4}]
+                :lineups [{:match_id m1 :team_id t1 :player_id gk-home :is_goalkeeper true}
+                          {:match_id m1 :team_id t2 :player_id gk-away :is_goalkeeper true}]
+                :team-players [{:player_id gk-home :player_name "GK Home"}
+                               {:player_id gk-away :player_name "GK Away"}]}
+          msg (notifications/generate-matches-results-message data)]
+      (is (re-find #"GK Home 7" msg))
+      (is (re-find #"GK Away 3" msg)))))
 
 (deftest generate-support-lineup-message-test
   (testing "generates correct support lineup message with mentions, roles and match info"

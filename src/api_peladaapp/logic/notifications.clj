@@ -155,6 +155,17 @@
         (and (number? gk-flag) (not= gk-flag 0))
         (= "G" (get position-code-map pos)))))
 
+(defn- resolve-side-goalkeepers
+  [lu-gks team-id fixed-gk-id team-gks-by-team]
+  (let [lu-side-gks (->> lu-gks
+                         (filter #(= (:team-id %) team-id))
+                         (keep :player-id)
+                         distinct)]
+    (cond
+      (seq lu-side-gks) lu-side-gks
+      fixed-gk-id [fixed-gk-id]
+      :else (get team-gks-by-team team-id []))))
+
 (defn- calculate-goalkeeper-goals-conceded
   ([matches lineups team-players]
    (calculate-goalkeeper-goals-conceded matches lineups team-players nil))
@@ -176,59 +187,40 @@
                                 :position (:position u)}))
                            (or lineups []))
          lineups-by-match (group-by :match-id norm-lineups)
-         lineup-gk-stats
-         (reduce (fn [acc m]
-                   (let [m-id (:id m)
-                         home-team-id (:home-team-id m)
-                         home-score (:home-score m)
-                         away-score (:away-score m)
-                         lu (get lineups-by-match m-id [])]
-                     (reduce (fn [inner-acc l]
-                               (if (is-goalkeeper-entry? l)
-                                 (let [team-id (:team-id l)
-                                       player-id (:player-id l)
-                                       conceded (if (= team-id home-team-id)
-                                                  away-score
-                                                  home-score)]
-                                   (if player-id
-                                     (update inner-acc player-id (fnil + 0) conceded)
-                                     inner-acc))
-                                 inner-acc))
-                             acc
-                             lu)))
-                 {}
-                 norm-matches)]
-     (if (seq lineup-gk-stats)
-       lineup-gk-stats
-       (let [team-gk-players (filter is-goalkeeper-entry? (or team-players []))
-             pelada-u (when pelada (misc/unamespace pelada))
-             home-fixed-gk (or (:home-fixed-goalkeeper-id pelada-u) (:home_fixed_goalkeeper_id pelada-u))
-             away-fixed-gk (or (:away-fixed-goalkeeper-id pelada-u) (:away_fixed_goalkeeper_id pelada-u))
-             gk-team-map (merge
-                          (into {} (for [p team-gk-players
-                                         :let [u (misc/unamespace p)
-                                               pid (or (:player_id u) (:player-id u) (:id u))
-                                               tid (str (or (:team_id u) (:team-id u)))]
-                                         :when (and pid (seq tid))]
-                                     [pid tid]))
-                          (when (and (seq norm-matches) (or home-fixed-gk away-fixed-gk))
-                            (let [first-match (first norm-matches)
-                                  h-tid (:home-team-id first-match)
-                                  a-tid (:away-team-id first-match)]
-                              (cond-> {}
-                                home-fixed-gk (assoc home-fixed-gk h-tid)
-                                away-fixed-gk (assoc away-fixed-gk a-tid)))))]
-         (if (seq gk-team-map)
-           (let [team-conceded (reduce (fn [acc m]
-                                         (-> acc
-                                             (update (:home-team-id m) (fnil + 0) (:away-score m))
-                                             (update (:away-team-id m) (fnil + 0) (:home-score m))))
-                                       {}
-                                       norm-matches)]
-             (into {} (map (fn [[pid tid]]
-                             [pid (get team-conceded tid 0)])
-                           gk-team-map)))
-           {}))))))
+         pelada-u (when pelada (misc/unamespace pelada))
+         fixed-gks-flag (when pelada-u
+                          (if (contains? pelada-u :fixed-goalkeepers)
+                            (:fixed-goalkeepers pelada-u)
+                            (:fixed_goalkeepers pelada-u)))
+         fixed-gks-enabled? (not (false? fixed-gks-flag))
+         home-fixed-gk (when fixed-gks-enabled?
+                         (or (:home-fixed-goalkeeper-id pelada-u) (:home_fixed_goalkeeper_id pelada-u)))
+         away-fixed-gk (when fixed-gks-enabled?
+                         (or (:away-fixed-goalkeeper-id pelada-u) (:away_fixed_goalkeeper_id pelada-u)))
+         team-gks-by-team (reduce (fn [acc p]
+                                    (if (is-goalkeeper-entry? p)
+                                      (let [u (misc/unamespace p)
+                                            pid (or (:player_id u) (:player-id u) (:id u))
+                                            tid (str (or (:team_id u) (:team-id u)))]
+                                        (if (and pid (seq tid))
+                                          (update acc tid (fnil conj []) pid)
+                                          acc))
+                                      acc))
+                                  {}
+                                  (or team-players []))]
+     (reduce (fn [acc m]
+               (let [m-id (:id m)
+                     home-tid (:home-team-id m)
+                     away-tid (:away-team-id m)
+                     home-score (:home-score m)
+                     away-score (:away-score m)
+                     lu-gks (filter is-goalkeeper-entry? (get lineups-by-match m-id []))
+                     home-gks (resolve-side-goalkeepers lu-gks home-tid home-fixed-gk team-gks-by-team)
+                     away-gks (resolve-side-goalkeepers lu-gks away-tid away-fixed-gk team-gks-by-team)
+                     acc-with-home (reduce (fn [a pid] (update a pid (fnil + 0) away-score)) acc home-gks)]
+                 (reduce (fn [a pid] (update a pid (fnil + 0) home-score)) acc-with-home away-gks)))
+             {}
+             norm-matches))))
 
 (defn- update-team-match [acc t-id pts v e d gp gc]
   (-> acc
