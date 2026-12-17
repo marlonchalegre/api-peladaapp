@@ -139,6 +139,9 @@
    db]
   (let [id-uuid [:cast id :uuid]
         where-year (if (pos? year) [[:= [:to_char :p.scheduled_at "YYYY"] (str year)]] [])
+        no-match-lineup-exists [:not-exists (-> (h/select 1)
+                                                (h/from [:MatchLineups :sub_ml])
+                                                (h/where [:= :sub_ml.match_id :m.id]))]
         raw-participation (h/union
                            (-> (h/select :ml.player_id :m.pelada_id)
                                (h/from [:MatchLineups :ml])
@@ -150,9 +153,7 @@
                                (h/join [:Teams :t] [:= :tp.team_id :t.id])
                                (h/join [:Matches :m] [:or [:= :m.home_team_id :t.id] [:= :m.away_team_id :t.id]])
                                (h/join [:Peladas :p] [:= :m.pelada_id :p.id])
-                               (h/where (into [:and [:= :p.organization_id id-uuid] [:not-exists (-> (h/select 1)
-                                                                                                     (h/from [:MatchLineups :sub_ml])
-                                                                                                     (h/where [:= :sub_ml.match_id :m.id]))]] where-year))))
+                               (h/where (into [:and [:= :p.organization_id id-uuid] no-match-lineup-exists] where-year))))
         player-participation (-> (h/select :player_id [[:count [:distinct :pelada_id]] :peladas_count])
                                  (h/from :RawParticipation)
                                  (h/group-by :player_id))
@@ -187,11 +188,52 @@
                                            [:or [:is :p.closed_at nil] [:< :p.closed_at one-day-ago]]]
                                           where-year))
                            (h/group-by :v.target_id))
+        gk-match-select (fn [player-col team-col]
+                          (h/select player-col
+                                    [:m.id :match_id]
+                                    [[:case
+                                      [:= team-col :m.home_team_id] [:coalesce :m.away_score 0]
+                                      :else [:coalesce :m.home_score 0]]
+                                     :goals_conceded]
+                                    [[:case
+                                      [:and [:= team-col :m.home_team_id] [:> [:coalesce :m.home_score 0] [:coalesce :m.away_score 0]]] 1
+                                      [:and [:= team-col :m.away_team_id] [:> [:coalesce :m.away_score 0] [:coalesce :m.home_score 0]]] 1
+                                      :else 0]
+                                     :won]))
+        raw-gk-matches (h/union-all
+                        (-> (gk-match-select :ml.player_id :ml.team_id)
+                            (h/from [:MatchLineups :ml])
+                            (h/join [:Matches :m] [:= :ml.match_id :m.id])
+                            (h/join [:Peladas :p] [:= :m.pelada_id :p.id])
+                            (h/where (into [:and
+                                            [:= :p.organization_id id-uuid]
+                                            [:= :m.status [:cast "finished" :match_status]]
+                                            [:= :ml.is_goalkeeper true]]
+                                           where-year)))
+                        (-> (gk-match-select :tp.player_id :tp.team_id)
+                            (h/from [:TeamPlayers :tp])
+                            (h/join [:Teams :t] [:= :tp.team_id :t.id])
+                            (h/join [:Matches :m] [:or [:= :m.home_team_id :t.id] [:= :m.away_team_id :t.id]])
+                            (h/join [:Peladas :p] [:= :m.pelada_id :p.id])
+                            (h/where (into [:and
+                                            [:= :p.organization_id id-uuid]
+                                            [:= :m.status [:cast "finished" :match_status]]
+                                            [:= :tp.is_goalkeeper true]
+                                            no-match-lineup-exists]
+                                           where-year))))
+        gk-stats (-> (h/select :player_id
+                               [[:count :*] :gk_matches]
+                               [[:sum :goals_conceded] :gk_goals_conceded]
+                               [[:sum :won] :gk_wins])
+                     (h/from :RawGkMatches)
+                     (h/group-by :player_id))
         final-query (-> (h/with [:RawParticipation raw-participation]
                                 [:PlayerParticipation player-participation]
                                 [:PlayerEvents player-events]
                                 [:AllPlayers all-players]
-                                [:PlayerRatings player-ratings])
+                                [:PlayerRatings player-ratings]
+                                [:RawGkMatches raw-gk-matches]
+                                [:GkStats gk-stats])
                         (h/select :ap.player_id
                                   [:u.id :user_id]
                                   [:u.name :player_name]
@@ -199,6 +241,9 @@
                                   :u.avatar_filename
                                   [[:coalesce :pp.peladas_count 0] :peladas_count]
                                   [[:coalesce :pr.avg_rating 0.0] :avg_rating]
+                                  [[:coalesce :gs.gk_matches 0] :gk_matches]
+                                  [[:coalesce :gs.gk_goals_conceded 0] :gk_goals_conceded]
+                                  [[:coalesce :gs.gk_wins 0] :gk_wins]
                                   :pe.event_type
                                   [[:sum :pe.event_count] :count])
                         (h/from [:AllPlayers :ap])
@@ -207,7 +252,8 @@
                         (h/left-join [:PlayerParticipation :pp] [:= :ap.player_id :pp.player_id])
                         (h/left-join [:PlayerEvents :pe] [:= :ap.player_id :pe.player_id])
                         (h/left-join [:PlayerRatings :pr] [:= :ap.player_id :pr.player_id])
-                        (h/group-by :ap.player_id :u.id :u.name :u.position :u.avatar_filename :pp.peladas_count :pr.avg_rating :pe.event_type))]
+                        (h/left-join [:GkStats :gs] [:= :ap.player_id :gs.player_id])
+                        (h/group-by :ap.player_id :u.id :u.name :u.position :u.avatar_filename :pp.peladas_count :pr.avg_rating :gs.gk_matches :gs.gk_goals_conceded :gs.gk_wins :pe.event_type))]
     (jdbc/execute! db (hsql/format final-query) hsql/opts)))
 
 (s/defn list-closed-peladas-for-history

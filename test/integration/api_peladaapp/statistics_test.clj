@@ -240,3 +240,64 @@
       (testing "total_peladas counts the organization's closed peladas for the year"
         (is (= 1 (:total_peladas winner)))
         (is (= 1 (:total_peladas loser)))))))
+
+(deftest goalkeeper-statistics-test
+  (let [app (-> th/*test-system* :app :app-handler)
+        db-val (-> th/*test-system* :database :database)
+        ds (if (fn? db-val) (db-val) db-val)
+        token (th/register-and-login! app {:name "Goleiro Azul" :email "gk_azul@test.com" :password "pass123"})
+        gk-user-id (th/user-id-by-email ds "gk_azul@test.com")
+        _ (th/register-and-login! app {:name "Outfield Player" :email "outfield_gk@test.com" :password "pass123"})
+        out-user-id (th/user-id-by-email ds "outfield_gk@test.com")
+
+        org-id (:id (exec-one! ds (-> (h/insert-into :Organizations) (h/values [{:name "Org GK Stats"}]) (h/returning :id))))
+        _ (exec! ds (-> (h/insert-into :OrganizationPlayers)
+                        (h/values [{:organization_id org-id :user_id gk-user-id :grade 5.0 :member_type [:cast "mensalista" :member_type]}
+                                   {:organization_id org-id :user_id out-user-id :grade 5.0 :member_type [:cast "mensalista" :member_type]}])))
+        gk-player-id (:id (exec-one! ds (-> (h/select :id) (h/from :OrganizationPlayers) (h/where [:= :user_id gk-user-id] [:= :organization_id org-id]))))
+        out-player-id (:id (exec-one! ds (-> (h/select :id) (h/from :OrganizationPlayers) (h/where [:= :user_id out-user-id] [:= :organization_id org-id]))))
+
+        pelada-id (:id (exec-one! ds (-> (h/insert-into :Peladas)
+                                         (h/values [{:organization_id org-id
+                                                     :scheduled_at [[:cast "2026-08-10 10:00:00" :timestamp]]
+                                                     :status [:cast "closed" :pelada_status]}])
+                                         (h/returning :id))))
+        team-a (:id (exec-one! ds (-> (h/insert-into :Teams) (h/values [{:pelada_id pelada-id :name "Team A"}]) (h/returning :id))))
+        team-b (:id (exec-one! ds (-> (h/insert-into :Teams) (h/values [{:pelada_id pelada-id :name "Team B"}]) (h/returning :id))))
+        ;; Match 1: Team A (home) wins 3-1 -> GK concedes 1, wins 1
+        match-1 (:id (exec-one! ds (-> (h/insert-into :Matches)
+                                       (h/values [{:pelada_id pelada-id :home_team_id team-a :away_team_id team-b
+                                                   :sequence 1 :home_score 3 :away_score 1
+                                                   :status [:cast "finished" :match_status]}])
+                                       (h/returning :id))))
+        ;; Match 2: Team B (away) draws 2-2 -> GK on Team B concedes 2, wins 0
+        match-2 (:id (exec-one! ds (-> (h/insert-into :Matches)
+                                       (h/values [{:pelada_id pelada-id :home_team_id team-a :away_team_id team-b
+                                                   :sequence 2 :home_score 2 :away_score 2
+                                                   :status [:cast "finished" :match_status]}])
+                                       (h/returning :id))))
+        ;; Match 3: scheduled (should be ignored for GK stats)
+        match-3 (:id (exec-one! ds (-> (h/insert-into :Matches)
+                                       (h/values [{:pelada_id pelada-id :home_team_id team-a :away_team_id team-b
+                                                   :sequence 3 :home_score 0 :away_score 5
+                                                   :status [:cast "scheduled" :match_status]}])
+                                       (h/returning :id))))]
+    (exec! ds (-> (h/insert-into :MatchLineups)
+                  (h/values [{:match_id match-1 :team_id team-a :player_id gk-player-id :is_goalkeeper true}
+                             {:match_id match-1 :team_id team-b :player_id out-player-id :is_goalkeeper false}
+                             {:match_id match-2 :team_id team-b :player_id gk-player-id :is_goalkeeper true}
+                             {:match_id match-3 :team_id team-a :player_id gk-player-id :is_goalkeeper true}])))
+
+    (let [response (app (-> (mock/request :get (str "/api/organizations/" org-id "/statistics"))
+                            (mock/query-string {:year 2026})
+                            ((th/auth-cookie token))))
+          body (th/decode-body response)
+          gk-stat (first (filter #(= "Goleiro Azul" (:player_name %)) body))
+          out-stat (first (filter #(= "Outfield Player" (:player_name %)) body))]
+      (is (= 200 (:status response)))
+      (is (= 2 (:gk_matches gk-stat)))
+      (is (= 3 (:gk_goals_conceded gk-stat)))
+      (is (= 1 (:gk_wins gk-stat)))
+      (is (= 0 (:gk_matches out-stat)))
+      (is (= 0 (:gk_goals_conceded out-stat)))
+      (is (= 0 (:gk_wins out-stat))))))

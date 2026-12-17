@@ -282,6 +282,9 @@
                             :avatar_filename (:avatar_filename first-row)
                             :peladas_played (:peladas_count first-row)
                             :avg_rating avg-rating
+                            :gk_matches (int (or (:gk_matches first-row) 0))
+                            :gk_goals_conceded (int (or (:gk_goals_conceded first-row) 0))
+                            :gk_wins (int (or (:gk_wins first-row) 0))
                             :titles (get titles player-id 0)
                             :total_peladas (count participations)
                             :goal 0
