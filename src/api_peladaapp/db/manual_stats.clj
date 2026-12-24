@@ -46,3 +46,19 @@
                            [:= :year year]))]
     (->> (jdbc/execute! db (hsql/format query) hsql/opts)
          (map adapter.manual-stats/db->model))))
+
+(s/defn list-manual-totals :- [s/Any]
+  "Goals and assists registered by hand in the groups, by user. Year 0 means
+   every year."
+  [organization-ids :- [s/Uuid] year :- s/Int db]
+  (when (seq organization-ids)
+    (let [query (-> (h/select :ms.organization_id :op.user_id
+                              [[:coalesce [:sum :ms.goals] 0] :goals]
+                              [[:coalesce [:sum :ms.assists] 0] :assists])
+                    (h/from [:ManualStats :ms])
+                    (h/join [:OrganizationPlayers :op] [:= :op.id :ms.player_id])
+                    (h/where (cond-> [:and [:in :ms.organization_id organization-ids]]
+                               (pos? year) (conj [:= :ms.year year])))
+                    (h/group-by :ms.organization_id :op.user_id))]
+      (->> (jdbc/execute! db (hsql/format query) hsql/opts)
+           (map #(-> % (update :goals int) (update :assists int)))))))

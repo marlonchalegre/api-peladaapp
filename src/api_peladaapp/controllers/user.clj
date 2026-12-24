@@ -2,11 +2,14 @@
   (:require
    [api-peladaapp.controllers.organization :as controller.organization]
    [api-peladaapp.db.admin :as db.admin]
+   [api-peladaapp.db.manual-stats :as db.manual-stats]
    [api-peladaapp.db.organization :as db.organization]
    [api-peladaapp.db.user :as db.user]
+   [api-peladaapp.db.year-review :as db.year-review]
    [api-peladaapp.helpers.pagination :as pagination]
    [api-peladaapp.helpers.time :as helpers.time]
    [api-peladaapp.logic.user :as logic.user]
+   [api-peladaapp.logic.year-review :as logic.year-review]
    [api-peladaapp.models.user :as models.user]
    [clojure.string :as str]
    [schema.core :as s]))
@@ -174,6 +177,10 @@
                                     peladas))
                              per-org))
         played (filter :user entries)
+        manual (filter #(= user-id (:user_id %))
+                       (db.manual-stats/list-manual-totals (mapv :id orgs) year db))
+        scouted (fn [k peladas by-hand]
+                  (reduce + 0 (concat (map #(get-in % [:user k] 0) peladas) (map k by-hand))))
         score-samples (keep #(get-in % [:user :score]) played)
         avg-rating (when (seq score-samples)
                      (/ (reduce + score-samples) (count score-samples)))
@@ -184,20 +191,21 @@
         present (count (filter #(= "confirmed" (some-> (:attendance_status %) name)) decided))
         summary {:avg_rating avg-rating
                  :matches_played (count played)
-                 :goals (reduce + 0 (map #(get-in % [:user :goals] 0) played))
-                 :assists (reduce + 0 (map #(get-in % [:user :assists] 0) played))
+                 :goals (scouted :goals played manual)
+                 :assists (scouted :assists played manual)
                  :titles (count (filter #(= 1 (get-in % [:user :team_position])) played))
                  :mvp_count (count (filter #(get-in % [:user :is_mvp]) played))
                  :garcom_count (count (filter #(get-in % [:user :is_garcom]) played))
                  :attendance_rate (when (pos? (count decided))
                                     (* 100.0 (/ present (count decided))))}
         groups (mapv (fn [{:keys [organization_id organization_name peladas]}]
-                       (let [p (filter :user peladas)]
+                       (let [p (filter :user peladas)
+                             by-hand (filter #(= organization_id (:organization_id %)) manual)]
                          {:organization_id organization_id
                           :organization_name organization_name
                           :peladas_played (count p)
-                          :goals (reduce + 0 (map #(get-in % [:user :goals] 0) p))
-                          :assists (reduce + 0 (map #(get-in % [:user :assists] 0) p))
+                          :goals (scouted :goals p by-hand)
+                          :assists (scouted :assists p by-hand)
                           :titles (count (filter #(= 1 (get-in % [:user :team_position])) p))}))
                      per-org)]
     {:year year
@@ -210,4 +218,50 @@
                           (take 20)
                           vec)}))
 
+(defn- main-organization-id
+  "The group where the user played the most peladas of the period."
+  [attended]
+  (some->> (seq attended)
+           (map :organization_id)
+           frequencies
+           (sort-by (juxt (comp - val) (comp str key)))
+           ffirst))
 
+(s/defn get-year-review
+  "Everything a player's year in review tells, in one call: totals over all of
+   their groups, with rankings and attendance taken from the group where they
+   played the most."
+  [user-id :- s/Uuid
+   year :- s/Int
+   db]
+  (let [user (db.user/find-user-by-id user-id db)]
+    (when (nil? user)
+      (throw (ex-info "User not found" {:type :not-found :message "User not found"})))
+    (let [orgs (db.organization/list-by-user user-id db)
+          entries (vec (for [org orgs
+                             pelada (controller.organization/get-history (:id org) user-id year db)]
+                         (assoc pelada
+                                :organization_id (:id org)
+                                :organization_name (:name org))))
+          attended-ids (mapv :id (filter :user entries))
+          main-id (main-organization-id (filter :user entries))
+          main-ids (mapv :id (filter #(= main-id (:organization_id %)) entries))
+          rows (db.organization/list-participant-lines-by-peladas
+                (vec (distinct (concat attended-ids main-ids))) db)
+          lineups (db.year-review/list-lineups attended-ids db)]
+      (logic.year-review/build
+       {:year year
+        :user user
+        :entries entries
+        :main-organization-id main-id
+        :participants (filter (comp (set main-ids) :pelada_id) rows)
+        :manual (db.manual-stats/list-manual-totals (mapv :id orgs) year db)
+        :matches (db.year-review/list-finished-matches attended-ids db)
+        :lineups lineups
+        :roster rows
+        :goals (db.year-review/list-goals attended-ids db)
+        :people (into {}
+                      (map (fn [row]
+                             [(:user_id row) {:name (or (:player_name row) (:name row))
+                                              :avatar_filename (:avatar_filename row)}]))
+                      (concat lineups rows))}))))

@@ -86,6 +86,18 @@
     (catch Exception e
       (exception/api-exception-handler e))))
 
+(defn year-review [request]
+  (try
+    (let [id (-> request :params :id parse-uuid)
+          year (-> request :params :year Integer/parseInt)
+          db (-> request :database)]
+      (auth/require-self-or-admin! request id)
+      (responses/ok (controller.user/get-year-review id year db)))
+    (catch NumberFormatException _
+      (responses/bad-request "Invalid ID or Year format"))
+    (catch Exception e
+      (exception/api-exception-handler e))))
+
 (defn update-profile [request]  (try
                                   (let [id (-> request :params :id parse-uuid)
                                         body (-> request :body)
