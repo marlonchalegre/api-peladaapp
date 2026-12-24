@@ -18,7 +18,9 @@
    [api-peladaapp.logic.notifications :as notifications]
    [api-peladaapp.logic.pelada :as pelada.logic]
    [api-peladaapp.logic.support-lineup :as support-lineup]
+   [api-peladaapp.logic.youtube :as logic.youtube]
    [api-peladaapp.models.pelada :as models.pelada]
+   [clojure.string :as str]
    [clojure.tools.logging :as log]
    [next.jdbc :as jdbc]
    [schema.core :as s]))
@@ -428,3 +430,23 @@
                    :voting-info voting-info)
       (:format org-defaults) (assoc :org-default-format (:format org-defaults))
       (:format-config org-defaults) (assoc :org-default-format-config (:format-config org-defaults)))))
+
+(s/defn update-youtube-video :- models.pelada/Pelada
+  [pelada-id :- s/Uuid
+   video-input :- (s/maybe s/Str)
+   video-offset-ms :- (s/maybe s/Int)
+   db]
+  (let [trimmed (some-> video-input str/trim)]
+    (if (str/blank? trimmed)
+      (do
+        (db.pelada/update-pelada pelada-id {:youtube-video-id nil :video-offset-ms 0} db)
+        (get-pelada pelada-id db))
+      (if-let [video-id (logic.youtube/extract-video-id trimmed)]
+        (do
+          (db.pelada/update-pelada pelada-id
+                                   {:youtube-video-id video-id
+                                    :video-offset-ms (long (or video-offset-ms 0))}
+                                   db)
+          (get-pelada pelada-id db))
+        (throw (ex-info "Invalid YouTube video URL or ID"
+                        {:type :bad-request :message "Invalid YouTube video URL or ID"}))))))

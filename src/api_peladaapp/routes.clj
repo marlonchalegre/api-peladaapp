@@ -65,6 +65,7 @@
     ;; Peladas
     (POST "/peladas" [] handler.pelada/create)
     (PUT "/peladas/:id" [] handler.pelada/update)
+    (PUT "/peladas/:id/youtube-video" [] handler.pelada/update-youtube-video)
     (GET "/peladas/:id/schedule/preview" [] handler.pelada/get-schedule-preview)
     (POST "/peladas/:id/schedule" [] handler.pelada/save-schedule-plan)
     (GET "/peladas/:id/schedule" [] handler.pelada/get-schedule-plan)

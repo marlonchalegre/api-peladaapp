@@ -232,3 +232,22 @@
              adapter.pelada/model->response
              ok))
        (catch Exception e (exception/api-exception-handler e))))
+
+(defn update-youtube-video [request]
+  (try (let [db (:database request)
+             id (misc/as-uuid (get-in request [:params :id]))
+             body (:body request)
+             video-input (or (:youtube_video_url body) (:youtube_video_id body))
+             raw-offset (:video_offset_ms body)
+             _ (when (and (some? raw-offset) (not (number? raw-offset)))
+                 (throw (ex-info "Invalid video_offset_ms"
+                                 {:type :bad-request :message "video_offset_ms must be a number"})))
+             video-offset-ms (some-> raw-offset long)
+             user-id (auth/get-user-id-from-request request)
+             pelada (controller.pelada/get-pelada id db)
+             org-id (:organization-id pelada)]
+         (auth/require-organization-admin! user-id org-id db)
+         (-> (controller.pelada/update-youtube-video id video-input video-offset-ms db)
+             adapter.pelada/model->response
+             ok))
+       (catch Exception e (exception/api-exception-handler e))))

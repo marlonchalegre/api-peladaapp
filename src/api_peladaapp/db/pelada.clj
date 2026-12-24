@@ -121,7 +121,10 @@
                  (contains? pelada :timer-started-at) (assoc :timer_started_at (when (:timer-started-at pelada) [[:cast (helpers.time/to-utc-timestamp-str (:timer-started-at pelada)) :timestamp]]))
                  (contains? pelada :home-fixed-goalkeeper-id) (assoc :home_fixed_goalkeeper_id (:home-fixed-goalkeeper-id pelada))
                  (contains? pelada :away-fixed-goalkeeper-id) (assoc :away_fixed_goalkeeper_id (:away-fixed-goalkeeper-id pelada))
-                 (contains? pelada :notify-casual-players) (assoc :notify_casual_players (boolean (:notify-casual-players pelada))))]
+                 (contains? pelada :notify-casual-players) (assoc :notify_casual_players (boolean (:notify-casual-players pelada)))
+                 (contains? pelada :youtube-video-id) (assoc :youtube_video_id (:youtube-video-id pelada))
+                 (contains? pelada :video-offset-ms) (assoc :video_offset_ms (:video-offset-ms pelada))
+                 (contains? pelada :last-video-check-at) (assoc :last_video_check_at (when (:last-video-check-at pelada) [[:cast (helpers.time/to-utc-timestamp-str (:last-video-check-at pelada)) :timestamp]])))]
     (if (empty? db-row)
       1
       (let [query (-> (h/update :Peladas)
@@ -299,6 +302,39 @@
     (concat (fetch-reminders :vote_30m rem-30m-start rem-30m-end)
             (fetch-reminders :vote_12h rem-12h-start rem-12h-end)
             (fetch-reminders :vote_23h rem-23h-start rem-23h-end))))
+
+(s/defn list-peladas-for-video-check :- [s/Any]
+  [db]
+  (let [now (Instant/now)
+        forty-eight-hours-ago [[:cast (helpers.time/to-utc-timestamp-str (.minus now (Duration/ofHours 48))) :timestamp]]
+        three-hours-ago [[:cast (helpers.time/to-utc-timestamp-str (.minus now (Duration/ofHours 3))) :timestamp]]
+        query (-> (h/select :p.id :p.organization_id :p.scheduled_at :p.timer_started_at :p.closed_at
+                            [:o.youtube_channel_id :youtube_channel_id])
+                  (h/from [:Peladas :p])
+                  (h/join [:Organizations :o] [:= :o.id :p.organization_id])
+                  (h/where [:and
+                            [:= :p.status [:cast "closed" :pelada_status]]
+                            [:is :p.youtube_video_id nil]
+                            [:is-not :o.youtube_channel_id nil]
+                            [:!= :o.youtube_channel_id ""]
+                            [:>= :p.closed_at forty-eight-hours-ago]
+                            [:or
+                             [:is :p.last_video_check_at nil]
+                             [:<= :p.last_video_check_at three-hours-ago]]]))]
+    (->> (jdbc/execute! db (hsql/format query) hsql/opts)
+         (map adapter.pelada/db->model))))
+
+(s/defn mark-peladas-video-checked! :- s/Int
+  [pelada-ids :- [s/Uuid]
+   checked-at :- Instant
+   db]
+  (if (empty? pelada-ids)
+    0
+    (let [query (-> (h/update :Peladas)
+                    (h/set {:last_video_check_at [[:cast (helpers.time/to-utc-timestamp-str checked-at) :timestamp]]})
+                    (h/where [:in :id pelada-ids]))]
+      (-> (jdbc/execute-one! db (hsql/format query) hsql/opts)
+          hsql/affected-rows-count))))
 
 (s/defn get-pelada-full-details :- s/Any
   [pelada-id :- s/Uuid

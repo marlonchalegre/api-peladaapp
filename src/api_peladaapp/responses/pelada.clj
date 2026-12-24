@@ -25,7 +25,9 @@
    (s/optional-key :timer_status) (s/maybe s/Str)
    (s/optional-key :user_attendance_status) (s/maybe s/Str)
    (s/optional-key :format) (s/maybe s/Str)
-   (s/optional-key :format_config) (s/maybe {s/Any s/Any})})
+   (s/optional-key :format_config) (s/maybe {s/Any s/Any})
+   (s/optional-key :youtube_video_id) (s/maybe s/Str)
+   (s/optional-key :video_offset_ms) (s/maybe s/Int)})
 
 (s/defschema PeladaBeginResponse
   {:matches_created s/Int})

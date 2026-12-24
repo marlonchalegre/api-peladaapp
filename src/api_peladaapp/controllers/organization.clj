@@ -1,5 +1,6 @@
 (ns api-peladaapp.controllers.organization
   (:require
+   [api-peladaapp.adapters.youtube :as adapter.youtube]
    [api-peladaapp.db.admin :as db.admin]
    [api-peladaapp.db.attendance :as db.attendance]
    [api-peladaapp.db.match :as db.match]
@@ -20,6 +21,7 @@
    [api-peladaapp.logic.pelada-summary :as logic.pelada-summary]
    [api-peladaapp.logic.vote :as logic.vote]
    [api-peladaapp.logic.waha :as waha]
+   [api-peladaapp.logic.youtube :as logic.youtube]
    [api-peladaapp.models.organization :as models.organization]
    [clojure.string :as str]
    [next.jdbc :as jdbc]
@@ -184,21 +186,44 @@
         (when-not (:valid? res)
           (throw (ex-info (:error res) {:type :bad-request :message (:error res)})))))))
 
+(defn- resolve-org-youtube-channel
+  ([org] (resolve-org-youtube-channel org nil))
+  ([org existing-org]
+   (if-not (contains? org :youtube-channel-url)
+     org
+     (let [raw (some-> (:youtube-channel-url org) str/trim)]
+       (if (str/blank? raw)
+         (assoc org :youtube-channel-url nil :youtube-channel-id nil)
+         (do
+           (when-not (logic.youtube/parse-channel-input raw)
+             (throw (ex-info "Invalid YouTube channel URL, handle, or ID"
+                             {:type :bad-request :message "Invalid YouTube channel URL, handle, or ID"})))
+           (let [unchanged? (and existing-org
+                                 (= raw (:youtube-channel-url existing-org))
+                                 (some? (:youtube-channel-id existing-org)))
+                 channel-id (if unchanged?
+                              (:youtube-channel-id existing-org)
+                              (adapter.youtube/resolve-channel-id raw))]
+             (assoc org
+                    :youtube-channel-url raw
+                    :youtube-channel-id channel-id))))))))
+
 (s/defn create-organization :- models.organization/Organization
   [org :- models.organization/Organization
    user-id :- (s/maybe s/Uuid)
    db]
   (validate-org-waha-url! org)
-  (jdbc/with-transaction [tx db]
-    (let [org-with-owner (if user-id (assoc org :owner-id user-id) org)
-          id (db.organization/insert-organization org-with-owner tx)]
-      (db.organization/update-organization id org-with-owner tx)
-      (db.organization/insert-default-feature-flags id tx)
-      ;; Add creator as admin and player (if user-id is provided)
-      (when user-id
-        (db.admin/insert-organization-admin {:organization-id id :user-id user-id} tx)
-        (db.player/insert-player {:user-id user-id :organization-id id :grade 5.0 :member-type "mensalista"} tx))
-      (db.organization/get-organization id tx))))
+  (let [resolved-org (resolve-org-youtube-channel org)]
+    (jdbc/with-transaction [tx db]
+      (let [org-with-owner (if user-id (assoc resolved-org :owner-id user-id) resolved-org)
+            id (db.organization/insert-organization org-with-owner tx)]
+        (db.organization/update-organization id org-with-owner tx)
+        (db.organization/insert-default-feature-flags id tx)
+        ;; Add creator as admin and player (if user-id is provided)
+        (when user-id
+          (db.admin/insert-organization-admin {:organization-id id :user-id user-id} tx)
+          (db.player/insert-player {:user-id user-id :organization-id id :grade 5.0 :member-type "mensalista"} tx))
+        (db.organization/get-organization id tx)))))
 
 (s/defn get-organization :- models.organization/Organization
   [id :- s/Uuid
@@ -213,7 +238,10 @@
    org :- models.organization/Organization
    db]
   (validate-org-waha-url! org)
-  (let [rows (db.organization/update-organization id org db)]
+  (let [existing-org (when (contains? org :youtube-channel-url)
+                       (db.organization/get-organization id db))
+        resolved-org (resolve-org-youtube-channel org existing-org)
+        rows (db.organization/update-organization id resolved-org db)]
     (if (zero? rows)
       (throw (ex-info "Organization not found" {:type :not-found :message "Organization not found"}))
       (db.organization/get-organization id db))))

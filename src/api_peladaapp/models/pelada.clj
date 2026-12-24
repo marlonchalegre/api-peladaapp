@@ -23,5 +23,9 @@
    (s/optional-key :timer-status) (s/maybe s/Str)
    (s/optional-key :user-attendance-status) (s/maybe s/Str)
    (s/optional-key :format) (s/maybe s/Str)
-   (s/optional-key :format-config) (s/maybe {s/Any s/Any})})
+   (s/optional-key :format-config) (s/maybe {s/Any s/Any})
+   (s/optional-key :youtube-video-id) (s/maybe s/Str)
+   (s/optional-key :video-offset-ms) (s/maybe s/Int)
+   (s/optional-key :last-video-check-at) (s/maybe s/Any)
+   (s/optional-key :youtube-channel-id) (s/maybe s/Str)})
 

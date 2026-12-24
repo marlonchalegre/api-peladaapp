@@ -9,6 +9,8 @@
    (s/optional-key :priority-confirmation-limit-hours) (s/maybe s/Int)
    (s/optional-key :default-max-players) (s/maybe s/Int)
    (s/optional-key :default-location) (s/maybe s/Str)
+   (s/optional-key :youtube-channel-url) (s/maybe s/Str)
+   (s/optional-key :youtube-channel-id) (s/maybe s/Str)
    (s/optional-key :waha-api-url) (s/maybe s/Str)
    (s/optional-key :waha-instance) (s/maybe s/Str)
    (s/optional-key :waha-group-id) (s/maybe s/Str)

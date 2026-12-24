@@ -1,5 +1,7 @@
 (ns api-peladaapp.logic.scheduler
   (:require
+   [api-peladaapp.adapters.youtube :as adapter.youtube]
+   [api-peladaapp.config :as config]
    [api-peladaapp.db.attendance :as db.attendance]
    [api-peladaapp.db.organization :as db.organization]
    [api-peladaapp.db.pelada :as db.pelada]
@@ -9,9 +11,14 @@
    [api-peladaapp.helpers.time :as helpers.time]
    [api-peladaapp.logic.grade :as logic.grade]
    [api-peladaapp.logic.notifications :as notifications]
+   [api-peladaapp.logic.youtube :as logic.youtube]
    [clojure.tools.logging :as log])
   (:import
-   [java.time Duration ZoneId ZonedDateTime]))
+   [java.time
+    Duration
+    Instant
+    ZoneId
+    ZonedDateTime]))
 
 (defn- br-now []
   (ZonedDateTime/now (ZoneId/of "America/Sao_Paulo")))
@@ -165,6 +172,29 @@
                                       (reminder-type->db-type type)
                                       db)))))
 
+(defn- check-pelada-videos! [db]
+  (when (not-empty (config/get-key :youtube-api-key))
+    (let [peladas (db.pelada/list-peladas-for-video-check db)
+          now (Instant/now)]
+      (when (seq peladas)
+        (log/info "Checking YouTube uploads for" (count peladas) "pelada(s)..."))
+      (doseq [[channel-id channel-peladas] (group-by :youtube-channel-id peladas)]
+        (when-let [videos (adapter.youtube/fetch-recent-channel-videos channel-id)]
+          (let [unmatched-ids (atom [])]
+            (doseq [p channel-peladas]
+              (if-let [matched (when (seq videos)
+                                 (logic.youtube/find-matching-video p videos))]
+                (do
+                  (log/info "Matched YouTube video" (:id matched) "for pelada" (:id p))
+                  (db.pelada/update-pelada (:id p)
+                                           {:last-video-check-at now
+                                            :youtube-video-id (:id matched)
+                                            :video-offset-ms (logic.youtube/compute-video-offset-ms p matched)}
+                                           db))
+                (swap! unmatched-ids conj (:id p))))
+            (when (seq @unmatched-ids)
+              (db.pelada/mark-peladas-video-checked! @unmatched-ids now db))))))))
+
 (defn execute-tasks! [db]
   (let [now (br-now)]
     (log/info (str "Scheduler tasks execution started at " now))
@@ -173,6 +203,7 @@
       (run-priority-ending-reminders! db now)
       (run-casual-priority-ended-reminders! db now)
       (check-vote-ended! db)
+      (check-pelada-videos! db)
       (log/info "Scheduler tasks execution finished successfully.")
       (catch Exception e
         (log/error e "Error during scheduler tasks execution")))))

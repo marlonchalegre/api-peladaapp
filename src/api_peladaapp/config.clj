@@ -18,6 +18,7 @@
                                     {:type :config-error})))
                   secret)
     :waha-api-key (System/getenv "WAHA_API_KEY")
+    :youtube-api-key (System/getenv "YOUTUBE_API_KEY")
     :smtp-host (or (System/getenv "SMTP_HOST") (get data key "smtp.gmail.com"))
     :smtp-port (let [port (or (System/getenv "SMTP_PORT") (get data key 587))]
                  (if (string? port) (Integer/parseInt port) port))

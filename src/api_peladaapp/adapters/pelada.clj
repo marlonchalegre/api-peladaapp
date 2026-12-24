@@ -89,7 +89,9 @@
          :timer_accumulated_ms (:timer-accumulated-ms model)
          :timer_status (:timer-status model)
          :user_attendance_status (:user-attendance-status model)
-         :format_config (:format-config model)))))
+         :format_config (:format-config model)
+         :youtube_video_id (:youtube-video-id model)
+         :video_offset_ms (:video-offset-ms model)))))
 
 (defn begin-model->response [model]
   {:matches_created (:matches-created model)})
@@ -119,7 +121,11 @@
                             :timer-status (:timer_status p)
                             :user-attendance-status (some-> (:user_attendance_status p) (as-> x (if (keyword? x) (name x) (str x))))
                             :format (or (:format p) "round_robin")
-                            :format-config (parse-format-config (:format_config p)))))
+                            :format-config (parse-format-config (:format_config p))
+                            :youtube-video-id (:youtube_video_id p)
+                            :video-offset-ms (:video_offset_ms p)
+                            :last-video-check-at (:last_video_check_at p)
+                            :youtube-channel-id (:youtube_channel_id p))))
 
 (defn user->response [user]
   (when user
