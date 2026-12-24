@@ -8,6 +8,7 @@
    [api-peladaapp.db.year-review :as db.year-review]
    [api-peladaapp.helpers.pagination :as pagination]
    [api-peladaapp.helpers.time :as helpers.time]
+   [api-peladaapp.logic.pelada-summary :as logic.pelada-summary]
    [api-peladaapp.logic.user :as logic.user]
    [api-peladaapp.logic.year-review :as logic.year-review]
    [api-peladaapp.models.user :as models.user]
@@ -248,6 +249,10 @@
           main-ids (mapv :id (filter #(= main-id (:organization_id %)) entries))
           rows (db.organization/list-participant-lines-by-peladas
                 (vec (distinct (concat attended-ids main-ids))) db)
+          standings (when main-id
+                      (logic.pelada-summary/team-standings
+                       (db.organization/list-finished-matches-by-peladas main-ids db)
+                       (db.organization/list-teams-by-peladas main-ids db)))
           lineups (db.year-review/list-lineups attended-ids db)]
       (logic.year-review/build
        {:year year
@@ -255,6 +260,7 @@
         :entries entries
         :main-organization-id main-id
         :participants (filter (comp (set main-ids) :pelada_id) rows)
+        :positions (into {} (map (juxt :team_id :position)) (mapcat val standings))
         :manual (db.manual-stats/list-manual-totals (mapv :id orgs) year db)
         :matches (db.year-review/list-finished-matches attended-ids db)
         :lineups lineups

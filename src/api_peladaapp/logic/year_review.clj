@@ -74,6 +74,80 @@
        (map count)
        (reduce max 0)))
 
+(defn longest-drought
+  "The longest stretch of `nights` without finishing first, with the day a title
+   ended it, nil while it lasts. Between equal stretches, the latest."
+  [nights]
+  (let [first-place? #(= 1 (:position %))
+        runs (partition-by first-place? (sort-by :scheduled_at nights))]
+    (some->> (map vector runs (concat (rest runs) [nil]))
+             (remove (comp first-place? first first))
+             seq
+             (sort-by (comp count first))
+             last
+             ((fn [[dry after]]
+                {:peladas (count dry)
+                 :from (:scheduled_at (first dry))
+                 :to (:scheduled_at (last dry))
+                 :ended_at (:scheduled_at (first after))})))))
+
+(defn droughts
+  "Longest drought of everyone in the group: `{user-id drought}`. Peladas without
+   a final table do not count. `positions` has the final place of each team and
+   `dates` the day of each pelada."
+  [participants positions dates]
+  (->> participants
+       (keep (fn [{:keys [user_id pelada_id team_id]}]
+               (when-let [position (get positions team_id)]
+                 {:user_id user_id :position position :scheduled_at (get dates pelada_id)})))
+       (group-by :user_id)
+       (keep (fn [[person nights]]
+               (when-let [drought (longest-drought nights)] [person drought])))
+       (into {})))
+
+(def ^:private list-size 5)
+
+(defn drought-ranking
+  "The longest droughts of the group. The player closes the list when they are
+   not among the first."
+  [user-id by-person]
+  (let [ranked (->> by-person
+                    (map (fn [[person {:keys [peladas]}]]
+                           {:user_id person
+                            :peladas peladas
+                            :rank (inc (count (filter #(> (:peladas %) peladas) (vals by-person))))}))
+                    (sort-by (juxt :rank #(not= user-id (:user_id %)) (comp str :user_id))))
+        [top others] (split-at list-size ranked)]
+    (into (vec top) (filter #(= user-id (:user_id %)) others))))
+
+(defn company
+  "Who was drawn to the team of the player the most and the least often, as
+   peladas `together` out of the `peladas` both went to. Only counts people who
+   came to a third of the peladas of the player: a guest of one night would
+   have shared the team always or never. Goalkeepers stay out, they switch
+   sides all night."
+  [user-id attended-ids goalkeepers roster]
+  (let [attended (set attended-ids)
+        rows (filter (comp attended :pelada_id) roster)
+        own-teams (into #{} (comp (filter #(= user-id (:user_id %))) (map :team_id)) rows)
+        often (max 3 (quot (count attended) 3))
+        share #(/ (:together %) (:peladas %))
+        ranked (->> rows
+                    (remove (comp (conj (set goalkeepers) user-id) :user_id))
+                    (group-by :user_id)
+                    (map (fn [[person lines]]
+                           {:user_id person
+                            :peladas (count (distinct (map :pelada_id lines)))
+                            :together (count (distinct (map :pelada_id (filter (comp own-teams :team_id) lines))))}))
+                    (filter #(<= often (:peladas %)))
+                    (sort-by (juxt (comp - share) (comp - :peladas) (comp str :user_id))))
+        [most others] (split-at list-size ranked)]
+    {:most (vec most)
+     :least (->> others
+                 (sort-by (juxt share (comp - :peladas) (comp str :user_id)))
+                 (take list-size)
+                 vec)}))
+
 (defn- best-companion
   "The person of `side` with the best rate of `result`. Ties go to whoever
    shared more matches."
@@ -197,10 +271,11 @@
    - `entries`: closed peladas of every group of the player, as returned by the
      group history, each with its `:organization_id` and `:organization_name`;
    - `participants`: one row per player and pelada of the main group;
+   - `positions`: final place of each team of the main group;
    - `manual`: goals and assists registered by hand, by user and group;
    - `matches`, `lineups`, `roster` and `goals`: the peladas the player was in;
    - `people`: `{user-id {:user_id :name :avatar_filename}}`."
-  [{:keys [year user entries main-organization-id participants manual matches lineups roster goals people]}]
+  [{:keys [year user entries main-organization-id participants positions manual matches lineups roster goals people]}]
   (let [user-id (:id user)
         attended (vec (sort-by :scheduled_at (filter :user entries)))]
     (if (empty? attended)
@@ -221,6 +296,11 @@
             group-goals (reduce + 0 (map :goals (vals totals)))
             decisive (decisive-wins user-id played goals)
             titles (count (filter #(= 1 (get-in % [:user :team_position])) attended))
+            group-droughts (droughts participants positions
+                                     (into {} (map (juxt :id :scheduled_at)) entries))
+            goalkeepers (into #{}
+                              (comp (filter #(= "Goalkeeper" (:player_position %))) (map :user_id))
+                              (concat roster lineups))
             person (fn [found] (when found (merge found (get people (:user_id found)))))]
         {:year year
          :has_data true
@@ -245,12 +325,15 @@
                    :losses (get results :loss 0)
                    :titles titles
                    :longest_unbeaten (longest-run #(not= :loss (:result %)) played)
+                   :longest_drought (get group-droughts user-id)
+                   :drought_ranking (mapv person (drought-ranking user-id group-droughts))
                    :nights (mapv (fn [entry]
                                    {:pelada_id (:id entry)
                                     :scheduled_at (:scheduled_at entry)
                                     :position (get-in entry [:user :team_position])})
                                  attended)}
          :partner (person (best-partner user-id goals))
+         :company (update-vals (company user-id (map :id attended) goalkeepers roster) (partial mapv person))
          :lucky_teammate (person (best-companion played :teammates :win))
          :nemesis (person (best-companion played :opponents :loss))
          :attendance {:present (count (filter :user in-main))

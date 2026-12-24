@@ -61,6 +61,10 @@
                (select-keys (:results body) [:wins :draws :losses :titles])))
         (is (= {:name "Review Partner" :goals 1 :received 1 :given 0}
                (select-keys (:partner body) [:name :goals :received :given])))
+        (is (= {:most [] :least []} (:company body)) "One pelada is too little to compare")
+        (is (nil? (get-in body [:results :longest_drought])) "Champion in the only pelada")
+        (is (= [["Review Rival" 1 1]]
+               (map (juxt :name :peladas :rank) (get-in body [:results :drought_ranking]))))
         (is (nil? (:rating body)) "Nobody voted")))
     (testing "counts what the group registered by hand, as the home and the profile do"
       (insert! ds :ManualStats {:organization_id org-id :player_id scorer-player :year 2026 :goals 5 :assists 2})

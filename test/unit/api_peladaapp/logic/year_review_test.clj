@@ -42,6 +42,55 @@
   (is (= 0 (review/longest-run pos? [0 0])))
   (is (= 0 (review/longest-run pos? []))))
 
+(deftest test-longest-drought
+  (let [season (fn [& positions]
+                 (map-indexed (fn [day position] {:scheduled_at day :position position}) positions))]
+    (is (= {:peladas 3 :from 1 :to 3 :ended_at 4} (review/longest-drought (season 1 2 3 2 1 4))))
+    (is (= {:peladas 2 :from 1 :to 2 :ended_at nil} (review/longest-drought (season 1 2 3)))
+        "Still going")
+    (is (nil? (review/longest-drought (season 1 1))))
+    (is (nil? (review/longest-drought [])))))
+
+(deftest test-droughts
+  (let [line (fn [person pelada team] {:user_id person :pelada_id pelada :team_id team})
+        by-person (review/droughts
+                   [(line :ana "p2" "b2") (line :ana "p1" "b1") (line :ana "p3" "no-table")
+                    (line :bia "p1" "a1") (line :bia "p2" "b2") (line :caio "p1" "a1")]
+                   {"a1" 1 "b1" 2 "a2" 1 "b2" 2}
+                   {"p1" 1 "p2" 2 "p3" 3})]
+    (is (= {:ana {:peladas 2 :from 1 :to 2 :ended_at nil}
+            :bia {:peladas 1 :from 2 :to 2 :ended_at nil}}
+           by-person)
+        "Peladas without a final table do not count, nor do people who always won")))
+
+(deftest test-drought-ranking
+  (let [group (into {} (map (fn [n] [n {:peladas n}])) (range 1 9))
+        places #(map (juxt :rank :user_id) %)]
+    (is (= [[1 8] [2 7] [3 6] [4 5] [5 4]] (places (review/drought-ranking 8 group))))
+    (is (= [[1 8] [2 7] [3 6] [4 5] [5 4] [7 2]] (places (review/drought-ranking 2 group)))
+        "Outside the first five, the player closes the list")
+    (is (= [[1 :me] [1 :ana] [3 :bia]]
+           (places (review/drought-ranking :me {:ana {:peladas 4} :bia {:peladas 2} :me {:peladas 4}})))
+        "Ties share the place")))
+
+(deftest test-company
+  (let [;; Each letter is the team of a pelada, `-` for who stayed home.
+        came (fn [person teams]
+               (keep-indexed (fn [pelada team]
+                               (when-not (= \- team)
+                                 {:user_id person :pelada_id pelada :team_id [pelada team]}))
+                             teams))
+        result (review/company :me (range 6) #{:keeper}
+                               (concat (came :me "aaaaaab") (came :ana "aaaaab") (came :bia "aaab--")
+                                       (came :caio "aabbbb") (came :duda "abbbbb") (came :edu "aab---")
+                                       (came :fabi "bbbbbb") (came :gil "bbb---") (came :guest "aa----")
+                                       (came :keeper "aaaaaa")))]
+    (is (= [[:ana 5 6] [:bia 3 4] [:edu 2 3] [:caio 2 6] [:duda 1 6]]
+           (map (juxt :user_id :together :peladas) (:most result)))
+        "By share of the peladas in common, without guests nor goalkeepers")
+    (is (= [[:fabi 0 6] [:gil 0 3]] (map (juxt :user_id :together :peladas) (:least result)))
+        "Never repeats who is already in the other list")))
+
 (deftest test-decisive-wins
   (let [win (fn [id for against] {:id id :result :win :goals_for for :goals_against against})
         goals (fn [& ids] (map (fn [id] {:match_id id :scorer_id :me}) ids))]
@@ -91,12 +140,15 @@
                              (entry "p2" "2026-03-08" (line 0 0 3 6.0))
                              (entry "p3" "2026-04-01" nil)]
                    :main-organization-id "o"
-                   :participants [{:user_id :me :pelada_id "p1" :goals 3 :assists 1}
+                   :participants [{:user_id :me :pelada_id "p1" :team_id "a" :goals 3 :assists 1}
+                                  {:user_id :me :pelada_id "p2" :team_id "c" :goals 0 :assists 0}
+                                  {:user_id :me :pelada_id "p4" :team_id "d" :goals 0 :assists 0}
                                   {:user_id :ana :pelada_id "p1" :goals 1 :assists 0}]
                    :matches matches :lineups [] :roster roster
                    :goals [{:match_id 1 :scorer_id :me :assister_id :ana}
                            {:match_id 1 :scorer_id :ana :assister_id :me}
                            {:match_id 2 :scorer_id :me :assister_id nil}]
+                   :positions {"a" 1 "c" 3 "d" 2}
                    :manual [{:user_id :me :organization_id "o" :goals 4 :assists 2}
                             {:user_id :me :organization_id "other" :goals 5 :assists 0}
                             {:user_id :ana :organization_id "o" :goals 8 :assists 0}]
@@ -108,7 +160,11 @@
       (is (= {:pelada_id "p1" :scheduled_at "2026-03-01T19:00:00Z" :goals 2 :assists 1}
              (get-in result [:scoring :best_night])))
       (is (= {:wins 6 :draws 0 :losses 0 :titles 1 :longest_unbeaten 6}
-             (dissoc (:results result) :nights)))
+             (dissoc (:results result) :nights :longest_drought :drought_ranking)))
+      (is (= {:peladas 2 :from "2026-03-08T19:00:00Z" :to "2026-04-08T19:00:00Z" :ended_at nil}
+             (get-in result [:results :longest_drought])))
+      (is (= [[:me 2 1]] (map (juxt :user_id :peladas :rank) (get-in result [:results :drought_ranking]))))
+      (is (= {:most [] :least []} (:company result)) "Nobody came often enough")
       (is (= [1 3 2] (map :position (get-in result [:results :nights]))) "Oldest night first")
       (is (= {:user_id :ana :name "Ana" :given 1 :received 1 :goals 2 :avatar_filename nil}
              (:partner result)))

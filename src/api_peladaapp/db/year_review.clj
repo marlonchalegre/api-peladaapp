@@ -21,7 +21,8 @@
 (s/defn list-lineups :- [s/Any]
   [pelada-ids :- [s/Uuid] db]
   (when (seq pelada-ids)
-    (let [query (-> (h/select :ml.match_id :ml.team_id :op.user_id :u.name :u.avatar_filename)
+    (let [query (-> (h/select :ml.match_id :ml.team_id :op.user_id :u.name :u.avatar_filename
+                              [:u.position :player_position])
                     (h/from [:MatchLineups :ml])
                     (h/join [:Matches :m] [:= :m.id :ml.match_id])
                     (h/join [:OrganizationPlayers :op] [:= :op.id :ml.player_id])
