@@ -82,5 +82,7 @@
              (th/decode-body (request-review app (:token scorer) (:id scorer) 2025)))))
     (testing "only the player can open it"
       (is (= 403 (:status (request-review app (:token rival) (:id scorer) 2026)))))
-    (testing "rejects a year that is not a number"
-      (is (= 400 (:status (request-review app (:token scorer) (:id scorer) "abc")))))))
+    (testing "rejects a year that is not a positive number or an invalid user id"
+      (is (= 400 (:status (request-review app (:token scorer) (:id scorer) "abc"))))
+      (is (= 400 (:status (request-review app (:token scorer) (:id scorer) 0))))
+      (is (= 400 (:status (request-review app (:token scorer) "not-a-uuid" 2026)))))))
