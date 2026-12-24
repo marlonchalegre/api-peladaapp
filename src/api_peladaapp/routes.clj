@@ -50,6 +50,7 @@
     (GET "/users/search" [] handler.user/search)
     (GET "/user/:id" [] handler.user/get-by-id)
     (GET "/user/:id/profile-dashboard" [] handler.user/profile-dashboard)
+    (GET "/user/:id/year-review/:year" [] handler.user/year-review)
     (PUT "/user/:id/profile" [] handler.user/update-profile)
     (DELETE "/user/:id" [] handler.user/delete)
     (POST "/user/:id/reset-password" [] handler.user/reset-password)
