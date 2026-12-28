@@ -53,7 +53,7 @@
           (zipmap team-ids (repeat [0 0 0 0]))
           matches))
 
-(defn- champion
+(defn champion
   "The single team on top, or nil when the criteria leave a tie unresolved.
    A tie is reported rather than broken by row order. Vectors compare
    lexicographically, which is exactly the points/wins/diff/goals ordering."

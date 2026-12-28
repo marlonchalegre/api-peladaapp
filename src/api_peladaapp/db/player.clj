@@ -114,7 +114,7 @@
    db]
   (if (empty? player-ids)
     []
-    (let [query (-> (h/select [:op.id :id] [:op.grade :grade] [:op.member_type :member_type]
+    (let [query (-> (h/select [:op.id :id] [:op.grade :grade] [:op.member_type :member_type] :op.velocity :op.defending
                               [[:coalesce :op.position :u.position] :position] [:u.name :name])
                     (h/from [:OrganizationPlayers :op])
                     (h/join [:Users :u] [:= :op.user_id :u.id])

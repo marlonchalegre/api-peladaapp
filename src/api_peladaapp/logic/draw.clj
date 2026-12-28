@@ -1,13 +1,14 @@
 (ns api-peladaapp.logic.draw
   "Entry point for drawing the teams of a pelada.
 
-   Three algorithms share this entry point:
+   These algorithms share this entry point:
 
      :classic — the original balance-by-grade shuffle, unchanged;
      :gemini  — cost-driven chemistry draw (logic.draw-gemini);
-     :gpt     — constraint-first tactical draw (logic.draw-gpt).
+     :gpt     — constraint-first tactical draw (logic.draw-gpt);
+     :balanced — production and field skills (logic.draw-balanced).
 
-   The two new ones read the confirmed attendance of the pelada, never the
+   The non-classic algorithms read the confirmed attendance of the pelada, never the
    whole roster, and return the evidence behind the division so the screen can
    explain itself."
   (:require
@@ -16,6 +17,7 @@
    [api-peladaapp.db.player :as db.player]
    [api-peladaapp.db.team :as db.team]
    [api-peladaapp.helpers.time :as helpers.time]
+   [api-peladaapp.logic.draw-balanced :as balanced]
    [api-peladaapp.logic.draw-common :as common]
    [api-peladaapp.logic.draw-gemini :as draw.gemini]
    [api-peladaapp.logic.draw-gpt :as draw.gpt]
@@ -30,7 +32,8 @@
   "classic")
 
 (def ^:private draw-fns
-  {draw.gemini/algorithm-name draw.gemini/draw
+  {balanced/algorithm-name balanced/draw
+   draw.gemini/algorithm-name draw.gemini/draw
    draw.gpt/algorithm-name draw.gpt/draw})
 
 (def arrival-algorithms #{"arrival_fifo" "arrival_first_balanced"})
@@ -48,7 +51,7 @@
 
 (defn- capacity-split
   "Teams hold `players-per-team` each. Anyone beyond that stays out of the
-   division, strongest first, and is reported so nobody disappears silently.
+   division in input order, and is reported so nobody disappears silently.
 
    A pelada with no squad size set (or zero) spreads everyone across the teams
    instead of benching the whole list."
@@ -57,7 +60,7 @@
                    players-per-team
                    (long (math/ceil (/ (double (count players)) (max 1 num-teams)))))
         capacity (* num-teams per-team)
-        ordered (common/strongest-first players)]
+        ordered players]
     (if (<= (count ordered) capacity)
       [(vec ordered) []]
       [(vec (take capacity ordered)) (vec (drop capacity ordered))])))
@@ -109,6 +112,9 @@
                             (map (fn [p] [(:id p) {:id (:id p)
                                                    :name (or (:name p) (str (:id p)))
                                                    :position (:position p)
+                                                   :member-type (:member_type p)
+                                                   :velocity (:velocity p)
+                                                   :defending (:defending p)
                                                    :grade (some-> (:grade p) double)}]))
                             (db.player/get-players-details-for-balance (vec player-ids) org-id db))]
     (vec (keep details-by-id player-ids))))
@@ -189,13 +195,13 @@
 (defn draw-teams!
   "Draws the teams of `pelada-id` and writes the result.
 
-   Options: :algorithm (\"classic\" | \"gemini\" | \"gpt\" | \"arrival_fifo\" | \"arrival_first_balanced\"),
+   Options: :algorithm (see algorithms), :favor-drought,
    :use-history, :player-ids (fallback pool), :players-per-team, and optional :num-teams
    (used to auto-create teams when none exist yet).
 
    Returns a report map for the caller to hand back to the UI. The classic
    and arrival algorithms report nothing beyond their name."
-  [pelada-id {:keys [algorithm use-history player-ids players-per-team num-teams]} db]
+  [pelada-id {:keys [algorithm use-history favor-drought player-ids players-per-team num-teams]} db]
   (let [algorithm (or (algorithms algorithm) default-algorithm)]
     (cond
       (= default-algorithm algorithm)
@@ -215,14 +221,24 @@
       :else
       (jdbc/with-transaction [tx db]
         (let [{:keys [pelada org-id teams fixed-gks confirmed]} (load-draw-context! pelada-id num-teams tx)
-              confirmed (map :player-id confirmed)
-              pool (remove fixed-gks (if (seq confirmed) confirmed player-ids))
-              players (fill-missing-grades (enrich-players pool org-id tx))
-              [selected benched] (capacity-split players (count teams) players-per-team)
+              balanced? (= algorithm balanced/algorithm-name)
+              fixed-gks (if (and balanced? (not (:fixed-goalkeepers pelada))) #{} fixed-gks)
+              pool (remove fixed-gks (if (seq confirmed) (map :player-id confirmed) (distinct player-ids)))
+              players (enrich-players pool org-id tx)
+              players (if balanced? players (fill-missing-grades players))
+              ranked (if balanced?
+                       (let [times (into {} (map (juxt :player-id :updated-at) confirmed))
+                             rank {"mensalista" 0 "mensalista_temporario" 0 "diarista" 1}]
+                         (sort-by (juxt #(get rank (str (:member-type %)) 2)
+                                        #(nil? (times (:id %))) #(times (:id %)) :name) players))
+                       (common/strongest-first players))
+              [selected benched] (capacity-split ranked (count teams) players-per-team)
+              selected (if balanced? (fill-missing-grades selected) selected)
               _ (when (empty? selected) (bad-request! "No confirmed players to draw"))
-              signals (draw.history/build org-id (draw-cutoff pelada) tx)
+              signals ((if balanced? balanced/build-history draw.history/build) org-id (draw-cutoff pelada) tx)
               result ((get draw-fns algorithm) selected (mapv :name teams)
-                                               {:use-history (boolean use-history) :history-signals signals})
+                                               {:use-history (boolean use-history) :history-signals signals
+                                                :favor-drought favor-drought})
               ;; Report order follows the board order, so team N in the
               ;; justification is the team named N on screen.
               ordered (mapv (comp #(mapv (fn [p] (select-keys p [:id])) %) :players)
@@ -231,10 +247,29 @@
           (log/info (str "[DRAW] " algorithm " placed " assigned " players in "
                          (count teams) " teams of pelada " pelada-id))
           {:algorithm algorithm
-           :justification (assoc result
+           :justification (assoc (if balanced?
+                                   (update result :teams #(mapv (fn [row team] (assoc row :team_id (:id team))) % teams))
+                                   result)
                                  :benched (mapv (fn [p] {:name (:name p)
-                                                         :grade (common/round2 (:grade p))})
+                                                         :grade (some-> (:grade p) common/round2)})
                                                 benched)
                                  :use_history (boolean use-history)
                                  :players_considered (count selected)
                                  :source (if (seq confirmed) "confirmed_attendance" "board"))})))))
+
+(defn swap-preview [pelada {:keys [incoming outgoing target source]} db]
+  (when-not (and incoming outgoing target (not= incoming outgoing) (not= source target))
+    (bad-request! "Invalid swap"))
+  (let [org (:organization-id pelada)
+        rows (remove :is_goalkeeper (db.team/list-team-players-by-pelada (:id pelada) db))
+        team-of (into {} (map (juxt :player_id :team_id) rows))
+        names (into {} (map (juxt :team_id :team_name) rows))
+        players (fill-missing-grades (enrich-players (conj (set (keys team-of)) incoming) org db))
+        by-id (into {} (map (juxt :id identity) players))]
+    (when-not (and (= source (team-of incoming)) (= target (team-of outgoing))
+                   (= (count rows) (count team-of)) (by-id incoming) (by-id outgoing))
+      (bad-request! "Players or teams have changed"))
+    (let [teams (group-by (comp team-of :id) (filter (comp team-of :id) players))
+          signals (balanced/build-history org (draw-cutoff pelada) db)]
+      (update (balanced/preview teams (by-id incoming) outgoing signals)
+              :teams (fn [impacts] (mapv #(assoc % :name (names (:team_id %))) impacts))))))

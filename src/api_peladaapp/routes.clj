@@ -94,6 +94,7 @@
     (DELETE "/teams/:id/players" [] handler.team/remove-player)
 
     ;; Matches
+    (POST "/peladas/:id/teams/swap-preview" [] handlers.randomize/swap-preview)
     (POST "/peladas/:id/teams/randomize" [] handlers.randomize/randomize-teams)
     (PUT "/peladas/:id/teams/players" [] handler.team/replace-pelada-teams-players)
     (PUT "/matches/:id/score" [] handler.match/update-score)

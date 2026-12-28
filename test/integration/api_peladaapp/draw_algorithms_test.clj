@@ -9,6 +9,7 @@
    [api-peladaapp.helpers.misc :as misc]
    [api-peladaapp.helpers.sql :as hsql]
    [api-peladaapp.logic.draw :as logic.draw]
+   [api-peladaapp.logic.draw-balanced :as balanced]
    [api-peladaapp.logic.draw-history :as draw.history]
    [api-peladaapp.test-helpers :as th]
    [clojure.test :refer [deftest is testing use-fixtures]]
@@ -355,6 +356,15 @@
                             :home-score 2 :away-score 0
                             :scheduled-at "2026-01-12 20:00:00"})
 
+    (testing "performance ties consider only prior appearances, clearing a drought on a title"
+      (let [early (balanced/build-history org-id "2026-01-12 20:00:00.000" ds)
+            later (balanced/build-history org-id "2026-02-01 00:00:00.000" ds)]
+        (is (= 1 (get-in early [:drought d])))
+        (is (= 0 (get-in later [:drought d])))
+        (is (= 2 (get-in later [:drought f])))
+        (is (not (contains? (:recent early) (draw.history/duo a d))))
+        (is (contains? (:recent later) (draw.history/duo a d)))))
+
     (testing "closed nights before the cutoff are read"
       (let [history (draw.history/build (misc/as-uuid org-id) "2026-02-01 00:00:00.000" ds)]
         (is (= 2 (get-in history [:coverage :closed-nights-before-draw])))
@@ -441,3 +451,27 @@
           (is (false? (get-in justification [:history :enabled])) algorithm)
           (is (false? (:use_history justification)) algorithm)
           (is (nil? (get-in justification [:metrics :champion_penalty])) algorithm))))))
+
+(deftest balanced-draw-and-preview-test
+  (let [ds (th/get-test-datasource)
+        org (create-org! ds "Balance")
+        id (create-pelada! ds org {})
+        [target source] (create-teams! ds id 4)
+        players (mapv #(create-player! ds org %) (squad))
+        pelada {:id id :organization-id org}]
+    (confirm! ds id players)
+    (let [result (logic.draw/draw-teams! id {:algorithm "balanced" :use-history true
+                                             :players-per-team 3 :favor-drought true} ds)
+          board (team-players ds id)
+          swap {:target target :source source :incoming (:player_id (first (board source)))
+                :outgoing (:player_id (first (board target)))}
+          preview (logic.draw/swap-preview pelada swap ds)
+          impact (:teams preview)]
+      (is (contains? #{"neutral" "worse" "improved"} (:overall preview)))
+      (is (every? #(= #{:grade :attack :defending :velocity} (set (keys (:changes %)))) impact))
+      (is (= "balanced" (:algorithm result)))
+      (is (= (set (keys board)) (set (map :team_id (get-in result [:justification :teams])))))
+      (is (= #{source target} (set (map :team_id impact))))
+      (is (every? :name impact))
+      (is (= board (team-players ds id)))
+      (is (thrown? clojure.lang.ExceptionInfo (logic.draw/swap-preview pelada (assoc swap :source nil) ds))))))
