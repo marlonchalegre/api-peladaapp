@@ -125,7 +125,7 @@
                           (take 3)
                           vec)})))
 
-(defn- describe-team
+(defn describe-team
   [{:keys [index team-name players anchor-ids short-ids sector history-signals mean-grade]}]
   (let [team-mean (common/team-mean players :grade)
         sector-means (->> common/position-order

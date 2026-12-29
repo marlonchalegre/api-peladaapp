@@ -4,6 +4,7 @@
    They run on synthetic squads, with no database: the algorithms take players
    and pre-built history signals, so their behaviour is testable in isolation."
   (:require
+   [api-peladaapp.logic.draw-balanced :as balanced]
    [api-peladaapp.logic.draw-common :as common]
    [api-peladaapp.logic.draw-gemini :as gemini]
    [api-peladaapp.logic.draw-gpt :as gpt]
@@ -290,3 +291,80 @@
                                                :history-signals (empty-signals)})]
       (is (contains? #{"Defender" "Striker"} (get-in result [:metrics :main_sector])))
       (is (= (count no-mids) (count (mapcat :players (:teams result))))))))
+
+(deftest balanced-production-test
+  (let [game {:id 1 :home_team_id :a :away_team_id :b :home_score 1 :away_score 0}
+        lineups [{:match_id 1 :team_id :a :player_id 10} {:match_id 1 :team_id :b :player_id 20}]
+        goal {:match_id 1 :player_id 10 :event_type "goal"}
+        stats (balanced/production [game] lineups [goal])]
+    (is (= 0.5 (:rate stats)))
+    (is (= (/ 6.0 11) (get-in stats [:attack 10])))
+    (is (= (/ 5.0 11) (get-in stats [:attack 20])))
+    (is (empty? (:attack (balanced/production [game] lineups [goal goal]))))
+    (is (empty? (:attack (balanced/production [game] (rest lineups) [goal]))))))
+
+(deftest balanced-drought-test
+  (let [players (mapv #(player % "Defender" 8) (range 8))
+        signals {:recent #{} :drought (zipmap (map :id players) [15 15 2 0 0 0 0 0])}
+        run (fn [enabled] (balanced/draw players ["A" "B"] {:history-signals signals :favor-drought enabled}))
+        result (run true)]
+    (is (empty? (get-in (run false) [:metrics :priority])))
+    (is (= ["P0" "P1"] (get-in result [:metrics :priority])))
+    (is (get-in result [:metrics :anchors_respected]))
+    (is (= [4 4] (mapv (comp count :players) (:teams result))))
+    (is (= (frequencies (map :id players)) (frequencies (map :id (mapcat :players (:teams result))))))))
+
+(deftest balanced-overcorrection-test
+  (let [a {:id 1 :defending 5} b {:id 2 :defending 1}
+        teams {:a [a] :b [b]}
+        signals {:attack {1 0.6 2 0.2}}
+        result (:teams (balanced/preview teams b 1 signals))]
+    (is (= [:a] (mapv :team_id (filter :overcorrection result))))
+    (is (not-any? :overcorrection (:teams (balanced/preview teams b 1 {}))))
+    (is (= 1 (count (:teams (balanced/preview teams {:id 3} 1 signals)))))))
+
+(deftest balanced-gives-the-longest-drought-stronger-support-within-tolerance
+  (let [players (mapv #(player %1 "Defender" %2) (range) [8.2 8.1 7.9 7.8])
+        result (balanced/draw players ["A" "B"] {:history-signals {:drought {(:id (players 2)) 15}}
+                                                 :favor-drought true})
+        teams (map #(set (map :name (:players %))) (:teams result))]
+    (is (some #{#{"P0" "P2"}} teams))
+    (is (get-in result [:metrics :tolerance_respected]))))
+
+(deftest swap-impact-test
+  (let [teams {:a [{:id 1 :defending 3 :velocity 3 :grade 8}]
+               :b [{:id 2 :defending 2 :velocity 3 :grade 8}]
+               :c [{:id 3 :defending 4 :velocity 3 :grade 8}]
+               :d [{:id 4 :defending 3 :velocity 3 :grade 8}]}
+        run (fn [from to]
+              (balanced/preview teams {:id 5 :defending 3 :velocity 3 :grade 8.01} 1
+                                {:attack {1 from 2 0.367 3 0.455 4 0.422 5 to}}))]
+    (testing "16 December: a collapsing attack alone is enough even with stronger marking"
+      (let [result (run 0.395 0.325)
+            team (first (:teams result))]
+        (is (= "worse" (:overall result)))
+        (is (:overcorrection team))
+        (is (:extreme_attack team))
+        (is (false? (:weakest_both team)))
+        (is (= ["attack"] (:weaknesses team)))))
+    (testing "an isolated moderate deficit gets attention"
+      (let [team (first (:teams (run 0.395 0.355)))]
+        (is (= ["attack"] (:weaknesses team)))
+        (is (false? (:overcorrection team)))))
+    (testing "an improvement and a negligible change are distinct"
+      (is (= "improved" (:overall (run 0.325 0.395))))
+      (let [result (run 0.395 0.394)]
+        (is (= "neutral" (:overall result)))
+        (is (every? #{"flat"} (vals (get-in result [:teams 0 :changes]))))))))
+
+(deftest swap-concentrates-weaknesses-test
+  (let [a {:id 1 :velocity 4 :defending 4}
+        b {:id 2 :velocity 3 :defending 3}
+        c {:id 3 :velocity 2 :defending 2}
+        result (balanced/preview {:a [a] :b [b] :c [c]} c 1 {})
+        losing (first (filter :overcorrection (:teams result)))]
+    (is (= "neutral" (:overall result)))
+    (is (= :a (:team_id losing)))
+    (is (= #{"velocity" "defending"} (set (:weaknesses losing))))
+    (is (= "down" (get-in losing [:changes :velocity])))
+    (is (= "up" (get-in result [:teams 1 :changes :velocity])))))

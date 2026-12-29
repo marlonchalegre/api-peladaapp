@@ -112,7 +112,7 @@
             (vec (repeat num-teams []))
             groups)))
 
-(defn- swap-candidates
+(defn swap-candidates
   "Positions of two players that share a position group but sit on different
    teams. Swapping them keeps every team's shape intact."
   [teams]

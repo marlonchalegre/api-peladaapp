@@ -139,3 +139,16 @@
                              [:< :p.scheduled_at [[:cast before :timestamp]]]]])
                   (h/group-by :v.target_id))]
     (jdbc/execute! db (hsql/format query) hsql/opts)))
+
+(s/defn list-production-events :- [s/Any]
+  [organization-id :- s/Uuid before :- s/Str db]
+  (let [query (-> (h/select :e.match_id :e.player_id :e.event_type)
+                  (h/from [:MatchEvents :e])
+                  (h/join [:Matches :m] [:= :m.id :e.match_id])
+                  (h/where [:and
+                            [:in :m.pelada_id (closed-peladas-before organization-id before)]
+                            [:= :m.status [:cast "finished" :match_status]]
+                            [:in :e.event_type [[:cast "goal" :match_event_type]
+                                                [:cast "own_goal" :match_event_type]
+                                                [:cast "assist" :match_event_type]]]]))]
+    (jdbc/execute! db (hsql/format query) hsql/opts)))
